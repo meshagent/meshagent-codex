@@ -21,6 +21,7 @@ class _FakeCodexThreadClient:
 
     async def thread_list(self, params: dict | None = None):
         return SimpleNamespace(
+            next_cursor=None,
             data=[
                 SimpleNamespace(
                     id="thread-1",
@@ -36,7 +37,7 @@ class _FakeCodexThreadClient:
                     created_at="2026-01-03T00:00:00Z",
                     updated_at="2026-01-04T00:00:00Z",
                 ),
-            ]
+            ],
         )
 
     async def thread_archive(self, thread_id: str):
@@ -110,3 +111,64 @@ def test_codex_thread_repository_does_not_create_thread_storage() -> None:
     )
 
     assert not hasattr(repository, "create_thread_storage")
+
+
+@pytest.mark.asyncio
+async def test_codex_pagination_and_persistent_owner_filtering(tmp_path):
+    from meshagent.agents.messages import AGENT_MESSAGE_THREAD_LIST, ListThreads
+    from meshagent.agents.process import AgentSupervisor
+    from meshagent.api import Participant
+
+    class Client(_FakeCodexThreadClient):
+        def __init__(self):
+            super().__init__()
+            self.cursors = []
+
+        async def thread_list(self, params=None):
+            self.cursors.append(params["cursor"])
+            index = int(params["cursor"] or "0")
+            return SimpleNamespace(
+                data=[
+                    SimpleNamespace(
+                        id=f"thread-{index}",
+                        name=f"private-{index}",
+                        preview="",
+                        created_at=1,
+                        updated_at=2,
+                    )
+                ],
+                next_cursor=str(index + 1) if index < 3 else None,
+            )
+
+    client = Client()
+    path = tmp_path / "owners.sqlite3"
+    first = CodexThreadStorageRepository(
+        client=client, default_model=lambda: "model", ownership_path=path
+    )
+    await first.claim_thread_owner(path="thread-1", owner_id="owner")
+    await first.claim_thread_owner(path="thread-3", owner_id="owner")
+    restarted = CodexThreadStorageRepository(
+        client=client, default_model=lambda: "model", ownership_path=path
+    )
+    page = await restarted.list_threads(limit=1, offset=2)
+    assert (page.total, page.offset) == (4, 2)
+    assert [entry.path for entry in page.threads] == ["thread-2"]
+    assert client.cursors == [None, "1", "2", "3"]
+    supervisor = AgentSupervisor(
+        thread_isolation="participant", thread_storage_repository=restarted
+    )
+    page = await supervisor.list_threads(
+        list_threads=ListThreads(type=AGENT_MESSAGE_THREAD_LIST, limit=1, offset=1),
+        sender=Participant(id="owner", attributes={}),
+    )
+    assert page.total == 2
+    assert [entry.path for entry in page.threads] == ["thread-3"]
+    page = await supervisor.list_threads(
+        list_threads=ListThreads(type=AGENT_MESSAGE_THREAD_LIST),
+        sender=Participant(id="attacker", attributes={"name": "owner"}),
+    )
+    assert not page.threads and page.total == 0
+    with pytest.raises(Exception):
+        await restarted.claim_thread_owner(path="thread-3", owner_id="attacker")
+    await restarted.delete_thread(path="thread-1")
+    assert await restarted.get_thread_owner(path="thread-1") == "owner"
