@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Protocol
 
 from meshagent.agents.context import AgentSessionContext
 from meshagent.agents.messages import StartThread
+from meshagent.agents.thread_ownership import SqliteThreadOwnership
 from meshagent.agents.thread_storage import (
     ThreadListEntry,
     ThreadListEvent,
@@ -15,11 +17,13 @@ from meshagent.agents.thread_storage import (
 from meshagent.api import Participant
 from meshagent.tools import Toolkit
 
+from .vendor.openai_codex.generated.v2_all import Thread, ThreadListResponse
+
 
 class CodexThreadClient(Protocol):
     async def thread_start(self, params: dict | None = None) -> Any: ...
 
-    async def thread_list(self, params: dict | None = None) -> Any: ...
+    async def thread_list(self, params: dict | None = None) -> ThreadListResponse: ...
 
     async def thread_archive(self, thread_id: str) -> Any: ...
 
@@ -96,10 +100,23 @@ class CodexThreadStorageRepository:
         client: CodexThreadClient | None = None,
         client_provider: Callable[[], CodexThreadClient] | None = None,
         default_model: Callable[[], str],
+        ownership_path: Path | None = None,
     ) -> None:
         self._client = client
         self._client_provider = client_provider
         self._default_model = default_model
+        # MeshAgent owns this registry, independently of Codex's transcript home.
+        self._ownership = SqliteThreadOwnership(
+            ownership_path
+            if ownership_path is not None
+            else Path.home() / ".meshagent" / "codex-thread-owners.sqlite3"
+        )
+
+    async def get_thread_owner(self, *, path: str) -> str | None:
+        return await self._ownership.get_thread_owner(path=path)
+
+    async def claim_thread_owner(self, *, path: str, owner_id: str) -> None:
+        await self._ownership.claim_thread_owner(path=path, owner_id=owner_id)
 
     @property
     def scheme(self) -> str:
@@ -170,15 +187,28 @@ class CodexThreadStorageRepository:
         return None
 
     async def list_threads(self, *, limit: int, offset: int) -> ThreadListPage:
-        response = await self.client.thread_list(
-            {
-                "limit": limit,
-                "cursor": None,
-                "archived": False,
-            }
-        )
+        limit = max(1, min(200, int(limit)))
+        offset = max(0, int(offset))
+        threads: list[Thread] = []
+        cursor: str | None = None
+        seen_cursors: set[str] = set()
+        while True:
+            response = await self.client.thread_list(
+                {
+                    "limit": 200,
+                    "cursor": cursor,
+                    "archived": False,
+                }
+            )
+            threads.extend(response.data)
+            cursor = response.next_cursor
+            if cursor is None:
+                break
+            if cursor in seen_cursors:
+                raise RuntimeError("Codex thread listing repeated a cursor")
+            seen_cursors.add(cursor)
         entries: list[ThreadListEntry] = []
-        for thread in response.data:
+        for thread in threads:
             name = thread.name.strip() if isinstance(thread.name, str) else ""
             if name == "":
                 name = thread.preview.strip()
@@ -193,7 +223,7 @@ class CodexThreadStorageRepository:
                 )
             )
         return ThreadListPage(
-            threads=entries,
+            threads=entries[offset : offset + limit],
             total=len(entries),
             offset=offset,
             limit=limit,

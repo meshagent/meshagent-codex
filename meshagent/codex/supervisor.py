@@ -5,6 +5,7 @@ import posixpath
 import uuid
 from collections.abc import Callable
 from typing import Literal, Protocol
+from pathlib import Path
 
 from meshagent.agents.messages import (
     AGENT_EVENT_MODEL_CHANGED,
@@ -406,6 +407,7 @@ class CodexAgentSupervisor(AgentSupervisor):
         thread_isolation: ThreadIsolationMode = "global",
         thread_storage: CodexThreadStorageMode = "codex",
         thread_dir: str | None = None,
+        thread_ownership_path: Path | None = None,
         room: RoomClient | None = None,
     ) -> None:
         codex_backend = CodexBackend(
@@ -426,6 +428,7 @@ class CodexAgentSupervisor(AgentSupervisor):
             codex_thread_storage_repository = CodexThreadStorageRepository(
                 client_provider=lambda: codex_backend.client,
                 default_model=lambda: codex_backend.default_model,
+                ownership_path=thread_ownership_path,
             )
             thread_storage_repository = codex_thread_storage_repository
         elif thread_storage == "dataset":

@@ -172,6 +172,7 @@ async def test_codex_supervisor_forwards_thread_list_response_locally() -> None:
                 "ThreadListResponse",
                 (),
                 {
+                    "next_cursor": None,
                     "data": [
                         type(
                             "Thread",
@@ -184,7 +185,7 @@ async def test_codex_supervisor_forwards_thread_list_response_locally() -> None:
                                 "updated_at": 2,
                             },
                         )()
-                    ]
+                    ],
                 },
             )()
 
@@ -618,6 +619,7 @@ async def test_process_run_tui_sidebar_loaded_codex_thread_accepts_followup_turn
                 "ThreadListResponse",
                 (),
                 {
+                    "next_cursor": None,
                     "data": [
                         type(
                             "Thread",
@@ -630,7 +632,7 @@ async def test_process_run_tui_sidebar_loaded_codex_thread_accepts_followup_turn
                                 "updated_at": 2,
                             },
                         )()
-                    ]
+                    ],
                 },
             )()
 
