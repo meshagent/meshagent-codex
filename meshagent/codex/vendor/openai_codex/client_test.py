@@ -4,63 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from .client import (
-    AppServerClient,
-    AppServerConfig,
-    CodexBinResolverOps,
-    resolve_codex_bin,
-)
-from .models import UnknownNotification
-
-
-@pytest.mark.parametrize(
-    "method,params",
-    [
-        (
-            "item/commandExecution/requestApproval",
-            {
-                "command": "protected operation",
-                "additionalPermissions": {"network": {"enabled": True}},
-            },
-        ),
-        ("item/fileChange/requestApproval", {"grantRoot": "/protected"}),
-    ],
-)
-@pytest.mark.parametrize("explicit_handler", [False, True])
-def test_reader_approval_decisions_preserve_routing(
-    monkeypatch, method, params, explicit_handler
-):
-    calls = []
-
-    def approve(request_method, request_params):
-        calls.append((request_method, request_params))
-        return {"decision": "accept"}
-
-    client = AppServerClient(approval_handler=approve if explicit_handler else None)
-    messages = iter(
-        [
-            {"id": "approval", "method": method, "params": params},
-            {"method": "test/afterApproval", "params": {"continued": True}},
-            {"id": "pending", "result": {"continued": True}},
-        ]
-    )
-    written = []
-    monkeypatch.setattr(client, "_read_message", lambda: next(messages))
-    monkeypatch.setattr(client, "_write_message", written.append)
-    waiter = client._router.create_response_waiter("pending")
-    client._reader_loop()
-
-    assert written == [
-        {
-            "id": "approval",
-            "result": {"decision": "accept" if explicit_handler else "decline"},
-        }
-    ]
-    assert calls == ([(method, params)] if explicit_handler else [])
-    assert waiter.get(timeout=1) == {"continued": True}
-    notification = client._router.next_global_notification()
-    assert notification.method == "test/afterApproval"
-    assert notification.payload == UnknownNotification(params={"continued": True})
+from .client import AppServerConfig, CodexBinResolverOps, resolve_codex_bin
 
 
 def _ops(

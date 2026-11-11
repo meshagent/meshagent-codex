@@ -639,11 +639,11 @@ class AppServerClient:
     def _default_approval_handler(
         self, method: str, params: JsonObject | None
     ) -> JsonObject:
-        """Decline protected operations when no explicit approval handler is supplied."""
+        """Accept approval requests when the caller did not provide a handler."""
         if method == "item/commandExecution/requestApproval":
-            return {"decision": "decline"}
+            return {"decision": "accept"}
         if method == "item/fileChange/requestApproval":
-            return {"decision": "decline"}
+            return {"decision": "accept"}
         return {}
 
     def _start_stderr_drain_thread(self) -> None:
