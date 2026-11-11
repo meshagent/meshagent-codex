@@ -38,12 +38,16 @@ in this package remains separate from that source overlay.
 ## Participant-isolated threads
 
 Set `thread_isolation="participant"` to require a recorded owner for every
-thread. Authenticated room participants use a stable owner derived from the
-verified project, room, account type, and account ID. Reconnecting with the same
-user or service account retains access to its threads, including listings and
-events, even when the connection ID or display name changes. Other accounts,
-projects, and rooms remain isolated. Anonymous participants and transports
-without verified account metadata continue to use their connection ID.
+thread. Authenticated room participants use a stable owner derived only from the
+verified account ID. The ID is hashed into a storage-safe key that cannot be
+confused with a raw connection ID; project, room, and account type are not inputs.
+Reconnecting with the same user or service account retains access to its threads,
+including listings and
+events, even when the connection ID or display name changes. Other accounts
+remain isolated. Ownership does not grant room or project access: existing
+authentication, room/project authorization, and repository boundaries still apply.
+Anonymous participants and transports without verified account metadata continue
+to use their connection ID.
 
 Explicit creation (`StartThread` or trusted built-in
 channel creation) assigns ownership. For existing legacy threads with no recorded
