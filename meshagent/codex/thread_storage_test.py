@@ -172,3 +172,48 @@ async def test_codex_pagination_and_persistent_owner_filtering(tmp_path):
         await restarted.claim_thread_owner(path="thread-3", owner_id="attacker")
     await restarted.delete_thread(path="thread-1")
     assert await restarted.get_thread_owner(path="thread-1") == "owner"
+
+
+@pytest.mark.asyncio
+async def test_codex_legacy_open_requires_persistent_owner(tmp_path):
+    from meshagent.agents.messages import AGENT_MESSAGE_THREAD_OPEN, OpenThread
+    from meshagent.agents.process import Message
+    from meshagent.agents.process_test import (
+        _ThreadCreatingSupervisor,
+        _ThreadParticipant,
+    )
+
+    path = tmp_path / "owners.sqlite3"
+    for participant_id, allowed in [
+        ("first", False),
+        ("first", True),
+        ("other", False),
+        ("first", True),
+    ]:
+        repository = CodexThreadStorageRepository(
+            client=_FakeCodexThreadClient(),
+            default_model=lambda: "model",
+            ownership_path=path,
+        )
+        if allowed and await repository.get_thread_owner(path="thread-1") is None:
+            await repository.claim_thread_owner(path="thread-1", owner_id="first")
+        owner = await repository.get_thread_owner(path="thread-1")
+        supervisor = _ThreadCreatingSupervisor(thread_isolation="participant")
+        supervisor._thread_storage_repository = repository
+        await supervisor.start()
+        try:
+            await supervisor.route(
+                Message(
+                    sender=_ThreadParticipant(
+                        name="Same name", participant_id=participant_id
+                    ),
+                    data=OpenThread(
+                        type=AGENT_MESSAGE_THREAD_OPEN, thread_id="thread-1"
+                    ),
+                )
+            )
+            assert bool(supervisor.created_processes) == allowed
+            assert await repository.get_thread_owner(path="thread-1") == owner
+            assert await repository.get_thread_owner(path="thread-2") is None
+        finally:
+            await supervisor.stop()

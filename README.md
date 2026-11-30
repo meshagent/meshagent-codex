@@ -37,14 +37,38 @@ in this package remains separate from that source overlay.
 
 ## Participant-isolated threads
 
-Set `thread_isolation="participant"` to require an immutable `Participant.id`
-owner for every thread. Only explicit creation (`StartThread` or trusted built-in
-channel creation) assigns ownership. Opening,
-resuming, listing, renaming, or deleting a legacy thread does not claim it.
-Display names and other mutable attributes never identify the owner. A transport
-that assigns a fresh participant ID on reconnect creates a different principal;
-sharing a display name does not restore access. Use a trusted transport identity
-contract when durable access across connections is required.
+Set `thread_isolation="participant"` to require a recorded owner for every
+thread. Authenticated room participants use a stable owner derived only from the
+verified account ID. The ID is hashed into a storage-safe key that cannot be
+confused with a raw connection ID; project, room, and account type are not inputs.
+Reconnecting with the same user or service account retains access to its threads,
+including listings and
+events, even when the connection ID or display name changes. Other accounts
+remain isolated. Ownership does not grant room or project access: existing
+authentication, room/project authorization, and repository boundaries still apply.
+Anonymous participants and transports without verified account metadata continue
+to use their connection ID.
+
+Explicit creation (`StartThread` or trusted built-in channel creation) assigns
+ownership. Legacy threads with no recorded owner remain inaccessible through
+participant-isolated agents until an administrator records independently verified
+ownership. Opening a thread, resuming it, or listing threads cannot assign an
+owner. Malformed or conflicting ownership records deny access.
+Display names and other mutable attributes never identify the owner. Previously
+recorded connection-ID owners are preserved: they do not contain enough information
+to infer an account, so a new connection cannot take them over. Such records need
+an independently verified migration if access after reconnect is required.
+
+Authenticated reconnect support requires the router, room server, Python API SDK,
+and agent SDK changes together. The router derives identity from verified account
+authentication, and the room server supplies it as protected messaging presence
+metadata to participants authorized to register agents. Caller-supplied token
+claims and mutable attributes cannot establish
+identity. Existing room messaging and stream clients need no new request fields.
+Custom WebSocket authorization callbacks can provide `AuthenticatedIdentity` and
+`authenticated_room_name` on their returned `Participant`; they must obtain these
+from trusted authentication. The default participant headers alone do not provide
+that guarantee. Trusted external channel processes preserve the same metadata.
 
 For Codex-native persistence, MeshAgent keeps a separate write-once SQLite
 registry at `~/.meshagent/codex-thread-owners.sqlite3`. It is independent of the
@@ -52,8 +76,9 @@ Codex binary and transcript home, including `CODEX_HOME` and
 `MESHAGENT_CODEX_HOME`. Pass `thread_ownership_path=Path(...)` to the supervisor
 to select another registry, and persist it alongside the Codex state in container
 deployments. All instances serving the same threads must use the same registry.
-Missing ownership records fail closed. Only a trusted administrative migration
-may assign owners to preexisting threads; never infer them from names or previews.
+Back up the registry together with the transcripts. If the registry is lost,
+restore it before serving surviving histories, or record ownership using
+independently verified identity data.
 
 Dataset persistence stores ownership claims alongside the thread index. Keep
 these tables and transcripts under agent-only write grants; direct dataset access
