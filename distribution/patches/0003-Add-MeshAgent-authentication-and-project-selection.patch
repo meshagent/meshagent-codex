@@ -4,36 +4,37 @@ Date: Mon, 5 Oct 2026 10:32:12 -0700
 Subject: [PATCH] Add MeshAgent authentication and project selection
 
 ---
+ .../src/config_manager_provider_tests.rs      |   5 +-
+ .../src/models_refresh_worker_tests.rs        |   5 +-
  ...background__tests__configured_updater.snap |   6 +-
  codex-rs/cli/src/lib.rs                       |   8 +
- codex-rs/cli/src/login.rs                     | 414 +++++++++++++---
+ codex-rs/cli/src/login.rs                     | 432 ++++++++++++++---
  codex-rs/cli/src/main.rs                      | 232 +++++++--
- codex-rs/cli/tests/app_server_daemon.rs       | 105 ++--
- codex-rs/cli/tests/daemon_startup.rs          |  25 +-
+ codex-rs/cli/tests/app_server_daemon.rs       | 133 +++--
+ .../cli/tests/app_server_daemon/support.rs    |  14 +-
+ codex-rs/cli/tests/daemon_startup.rs          |  34 +-
  codex-rs/cli/tests/daemon_telemetry.rs        |   2 +-
  codex-rs/cli/tests/debug_models.rs            |  68 ++-
  codex-rs/cli/tests/doctor_path_safety.rs      |   4 +-
  .../tests/exec_server/pid_namespace_tests.rs  |   2 +-
  .../cli/tests/exec_server_websocket_auth.rs   |   8 +-
- codex-rs/cli/tests/login.rs                   | 161 ++++++-
+ codex-rs/cli/tests/login.rs                   | 170 ++++++-
  codex-rs/cli/tests/mcp_login.rs               |   4 +-
  codex-rs/cli/tests/sandbox_tty.rs             |   2 +-
  codex-rs/cli/tests/worktree.rs                |  42 +-
  codex-rs/core/src/config/mod.rs               |   3 +-
  codex-rs/core/src/session/tests.rs            |   1 +
- codex-rs/core/tests/common/Cargo.toml         |   1 +
  codex-rs/core/tests/common/lib.rs             |  16 +
  codex-rs/core/tests/common/test_codex_exec.rs |   2 +-
  codex-rs/core/tests/suite/cli_stream.rs       |  23 +-
  codex-rs/core/tests/suite/live_cli.rs         |   2 +-
  codex-rs/core/tests/suite/model_overrides.rs  |   4 +-
- .../tests/suite/multi_exec_server_sandbox.rs  |   2 +-
  .../core/tests/suite/prompt_debug_tests.rs    |   1 +
  codex-rs/core/tests/suite/rmcp_client.rs      |   2 +-
- codex-rs/core/tests/suite/windows_sandbox.rs  |  10 +-
+ codex-rs/core/tests/windows_sandbox.rs        |  10 +-
  codex-rs/login/MESHAGENT_AUTH_SPEC.md         | 121 +++++
  .../login/src/auth/default_client_tests.rs    |   2 +-
- codex-rs/login/src/auth/manager.rs            |  15 +-
+ codex-rs/login/src/auth/manager.rs            |  12 +-
  codex-rs/login/src/lib.rs                     |   1 +
  .../login/src/meshagent/meshagent_tests.rs    | 321 +++++++++++++
  codex-rs/login/src/meshagent/mod.rs           | 184 +++++++
@@ -42,7 +43,8 @@ Subject: [PATCH] Add MeshAgent authentication and project selection
  codex-rs/model-provider-info/src/lib.rs       |  35 ++
  codex-rs/model-provider/src/auth.rs           |   5 +-
  .../model-provider/src/models_endpoint.rs     |  15 +-
- codex-rs/model-provider/src/provider.rs       |  90 +++-
+ codex-rs/model-provider/src/provider.rs       |  74 ++-
+ codex-rs/model-provider/src/provider_tests.rs |  19 +
  codex-rs/models-manager/src/manager.rs        |   6 +
  .../src/enterprise_oauth_login_tests.rs       |   4 +-
  .../src/enterprise_oauth_logout_tests.rs      |   2 +-
@@ -52,20 +54,26 @@ Subject: [PATCH] Add MeshAgent authentication and project selection
  .../streamable_http_oauth_store_pinning.rs    |   2 +-
  .../tests/streamable_http_oauth_tool_call.rs  |   2 +-
  .../tests/streamable_http_test_support.rs     |   2 +-
+ codex-rs/tui/src/app/agents_overview_tests.rs |   2 +-
  codex-rs/tui/src/app/event_dispatch.rs        |  53 +-
- .../src/app/experimental_features_tests.rs    |   7 +-
- codex-rs/tui/src/app/tests.rs                 |   8 +-
- .../tests/background_task_defaults_tests.rs   |   4 +-
- codex-rs/tui/src/app/tests/daybreak_tests.rs  |   5 +-
+ .../src/app/experimental_features_tests.rs    |  12 +-
+ codex-rs/tui/src/app/tests.rs                 |   6 +-
+ .../tests/background_task_defaults_tests.rs   |   8 +-
  .../app/tests/fork_workspace_roots_tests.rs   |   2 +-
+ .../tui/src/app/tests/fresh_sparkle_tests.rs  |   3 +-
+ .../tui/src/app/tests/model_defaults_tests.rs |   2 +-
+ .../tui/src/app/tests/new_session_tests.rs    |  16 +-
+ .../app/tests/permission_selection_tests.rs   |   1 +
+ .../tui/src/app/tests/projectless_tests.rs    |   2 +-
  .../tui/src/app/tests/security_setup_tests.rs |   5 +-
+ .../app/tests/session_lifecycle_requests.rs   |  13 +-
  ...daemon_command_center_vanished_rename.snap |   2 +-
- .../src/app/tests/startup_defaults_tests.rs   |  22 +-
- .../tui/src/app/tests/startup_frame_tests.rs  |   2 +-
+ .../src/app/tests/startup_defaults_tests.rs   |  20 +-
  codex-rs/tui/src/app_event.rs                 |  11 +
- codex-rs/tui/src/app_server_session.rs        |   5 +
+ codex-rs/tui/src/app_server_session.rs        |  13 +-
  .../prompt_history_tests.rs                   |   4 +
  .../rollout_history_tests.rs                  |   6 +-
+ ...mposer__tests__vim_empty_normal_slash.snap |   2 +-
  codex-rs/tui/src/chatwidget.rs                |   1 +
  codex-rs/tui/src/chatwidget/project_popup.rs  | 108 +++++
  codex-rs/tui/src/chatwidget/slash_dispatch.rs |   4 +
@@ -73,17 +81,19 @@ Subject: [PATCH] Add MeshAgent authentication and project selection
  .../chatwidget/tests/popups_and_settings.rs   |  40 ++
  codex-rs/tui/src/config_update_tests.rs       |   2 +-
  codex-rs/tui/src/dynamic_tools_tests.rs       |   4 +
- codex-rs/tui/src/lib.rs                       |  53 +-
- codex-rs/tui/src/onboarding/auth.rs           | 298 +++++++++++-
- .../tui/src/onboarding/onboarding_screen.rs   |  15 +-
+ codex-rs/tui/src/get_git_diff.rs              |   2 +-
+ codex-rs/tui/src/lib.rs                       |  79 +--
+ codex-rs/tui/src/lib_tests.rs                 |  31 +-
+ codex-rs/tui/src/onboarding/auth.rs           | 296 +++++++++++-
+ codex-rs/tui/src/onboarding/gateway_login.rs  |   1 +
+ .../tui/src/onboarding/onboarding_screen.rs   |  16 +-
  codex-rs/tui/src/session_start_tests.rs       |   4 +
  codex-rs/tui/src/slash_command.rs             |  10 +
+ codex-rs/tui/src/startup_draft_tests.rs       |   4 +-
  codex-rs/tui/src/status/tests.rs              |   9 +-
  codex-rs/tui/src/updates.rs                   |  12 +-
- .../tui/tests/suite/external_editor_tests.rs  |   2 +-
- codex-rs/tui/tests/suite/provider_defaults.rs |   2 +-
  ...us_palette__daemon_auto_start_failure.snap |   3 +-
- 79 files changed, 3257 insertions(+), 308 deletions(-)
+ 89 files changed, 3365 insertions(+), 391 deletions(-)
  create mode 100644 codex-rs/login/MESHAGENT_AUTH_SPEC.md
  create mode 100644 codex-rs/login/src/meshagent/meshagent_tests.rs
  create mode 100644 codex-rs/login/src/meshagent/mod.rs
@@ -91,8 +101,39 @@ Subject: [PATCH] Add MeshAgent authentication and project selection
  create mode 100644 codex-rs/login/src/meshagent/storage.rs
  create mode 100644 codex-rs/tui/src/chatwidget/project_popup.rs
 
+diff --git a/codex-rs/app-server/src/config_manager_provider_tests.rs b/codex-rs/app-server/src/config_manager_provider_tests.rs
+index b8996c7e..689fe8be 100644
+--- a/codex-rs/app-server/src/config_manager_provider_tests.rs
++++ b/codex-rs/app-server/src/config_manager_provider_tests.rs
+@@ -258,6 +258,9 @@ async fn catalog_reload_uses_latest_model_provider() -> Result<()> {
+         .load_startup_config(/*fallback_cwd*/ None)
+         .await?
+         .config;
+-    assert_eq!(refreshed.model_provider_id, "openai");
++    assert_eq!(
++        refreshed.model_provider_id,
++        codex_model_provider_info::MESHAGENT_PROVIDER_ID
++    );
+     Ok(())
+ }
+diff --git a/codex-rs/app-server/src/models_refresh_worker_tests.rs b/codex-rs/app-server/src/models_refresh_worker_tests.rs
+index e1e0b91a..63f4c5ba 100644
+--- a/codex-rs/app-server/src/models_refresh_worker_tests.rs
++++ b/codex-rs/app-server/src/models_refresh_worker_tests.rs
+@@ -378,7 +378,10 @@ async fn catalog_reload_recovers_after_cloud_failure() -> anyhow::Result<()> {
+     ));
+     failed.store(true, Ordering::SeqCst);
+     catalog.invalidate().await;
+-    assert_eq!(catalog.current().await?.0.model_provider_id, "openai");
++    assert_eq!(
++        catalog.current().await?.0.model_provider_id,
++        codex_model_provider_info::MESHAGENT_PROVIDER_ID
++    );
+     assert!(catalog.list_models(RefreshStrategy::Offline).await.is_err());
+     failed.store(false, Ordering::SeqCst);
+     // Exercise the same online request used by the periodic background worker.
 diff --git a/codex-rs/cli/src/doctor/snapshots/codex__doctor__background__tests__configured_updater.snap b/codex-rs/cli/src/doctor/snapshots/codex__doctor__background__tests__configured_updater.snap
-index 478f044..ce0718a 100644
+index 478f044f..ce0718a9 100644
 --- a/codex-rs/cli/src/doctor/snapshots/codex__doctor__background__tests__configured_updater.snap
 +++ b/codex-rs/cli/src/doctor/snapshots/codex__doctor__background__tests__configured_updater.snap
 @@ -2,8 +2,8 @@
@@ -108,10 +149,10 @@ index 478f044..ce0718a 100644
  automatic updates: disabled (configured)
  update interval: 90 minutes (configured)
 diff --git a/codex-rs/cli/src/lib.rs b/codex-rs/cli/src/lib.rs
-index 75f553a..5ec4aad 100644
+index 75e270fd..f485016a 100644
 --- a/codex-rs/cli/src/lib.rs
 +++ b/codex-rs/cli/src/lib.rs
-@@ -15,12 +15,20 @@ pub use debug_sandbox::run_command_under_windows_sandbox;
+@@ -21,12 +21,20 @@ pub use git_credential::run_git_credential;
  pub use login::read_access_token_from_stdin;
  pub use login::read_api_key_from_stdin;
  pub use login::run_login_status;
@@ -119,7 +160,7 @@ index 75f553a..5ec4aad 100644
 +pub use login::run_login_status_openai;
  pub use login::run_login_with_access_token;
  pub use login::run_login_with_api_key;
- pub use login::run_login_with_chatgpt;
+ pub use login::run_login_with_browser;
  pub use login::run_login_with_device_code;
  pub use login::run_login_with_device_code_fallback_to_browser;
 +pub use login::run_login_with_meshagent;
@@ -133,10 +174,10 @@ index 75f553a..5ec4aad 100644
  #[derive(Debug, Default, Args)]
  pub struct SandboxStateArgs {
 diff --git a/codex-rs/cli/src/login.rs b/codex-rs/cli/src/login.rs
-index 22e607c..37d01d1 100644
+index 55a12651..b1c18908 100644
 --- a/codex-rs/cli/src/login.rs
 +++ b/codex-rs/cli/src/login.rs
-@@ -20,6 +20,8 @@ use codex_login::is_workload_identity_selected;
+@@ -23,6 +23,8 @@ use codex_login::is_workload_identity_selected;
  use codex_login::login_with_access_token;
  use codex_login::login_with_api_key;
  use codex_login::logout_with_revoke;
@@ -144,8 +185,8 @@ index 22e607c..37d01d1 100644
 +use codex_login::meshagent::MeshAgentProject;
  use codex_login::run_device_code_login;
  use codex_login::run_login_server;
- use codex_protocol::auth::AuthMode;
-@@ -28,6 +30,7 @@ use codex_utils_cli::CliConfigOverrides;
+ use codex_mcp::ema_auth_scope;
+@@ -33,6 +35,7 @@ use codex_utils_cli::CliConfigOverrides;
  use std::fs::OpenOptions;
  use std::io::IsTerminal;
  use std::io::Read;
@@ -153,12 +194,10 @@ index 22e607c..37d01d1 100644
  use std::path::Path;
  use std::path::PathBuf;
  use tracing_appender::non_blocking;
-@@ -440,19 +443,302 @@ pub async fn run_login_with_device_code_fallback_to_browser(
+@@ -573,22 +576,306 @@ pub async fn run_login_with_device_code_fallback_to_browser(
      }
  }
  
--pub async fn run_login_status(cli_config_overrides: CliConfigOverrides) -> ! {
--    let config = load_config_or_exit(cli_config_overrides).await;
 +pub async fn run_login_with_meshagent(api_url: Option<String>) -> ! {
 +    let auth = meshagent_auth_or_exit();
 +    let attempt = match auth.start_login(api_url.as_deref()) {
@@ -200,12 +239,7 @@ index 22e607c..37d01d1 100644
 +        }
 +    }
 +}
- 
--    if is_workload_identity_selected() {
--        match AuthManager::shared_from_config(&config, /*enable_codex_api_key_env*/ false).await {
--            Ok(_) => {
--                eprintln!("Logged in using workload identity");
--                std::process::exit(0);
++
 +pub fn run_meshagent_account_switch(selector: Option<String>) -> ! {
 +    let auth = meshagent_auth_or_exit();
 +    let selector = match selector {
@@ -217,17 +251,15 @@ index 22e607c..37d01d1 100644
 +                    eprintln!("Error listing MeshAgent accounts: {error}");
 +                    std::process::exit(1);
 +                }
-             }
--            Err(err) => {
--                eprintln!("Error checking login status: {err}");
++            }
 +            std::process::exit(0);
 +        }
 +        None => match select_meshagent_account(&auth) {
 +            Ok(selector) => selector,
 +            Err(error) => {
 +                eprintln!("Error switching MeshAgent account: {error}");
-                 std::process::exit(1);
-             }
++                std::process::exit(1);
++            }
 +        },
 +    };
 +    match auth.switch_account(&selector) {
@@ -387,8 +419,8 @@ index 22e607c..37d01d1 100644
 +    })
 +}
 +
-+pub async fn run_login_status(cli_config_overrides: CliConfigOverrides) -> ! {
-+    let config = load_config_or_exit(cli_config_overrides).await;
+ pub async fn run_login_status(cli_config_overrides: CliConfigOverrides) -> ! {
+     let config = load_config_or_exit(cli_config_overrides).await;
 +    let meshagent = MeshAgentAuth::from_environment()
 +        .and_then(|auth| auth.active_account())
 +        .ok()
@@ -442,7 +474,7 @@ index 22e607c..37d01d1 100644
 +        }
 +    }
 +}
-+
+ 
 +fn print_meshagent_status(account: Option<codex_login::meshagent::MeshAgentAccount>) {
 +    match account.filter(|account| account.authenticated) {
 +        Some(account) => {
@@ -458,19 +490,34 @@ index 22e607c..37d01d1 100644
 +}
 +
 +async fn openai_login_status(config: &Config) -> Result<Option<String>, String> {
-+    if is_workload_identity_selected() {
+     if is_workload_identity_selected() {
+-        match AuthManager::shared_from_config(&config, /*enable_codex_api_key_env*/ false).await {
 +        match AuthManager::shared_from_config(config, /*enable_codex_api_key_env*/ false).await {
-+            Ok(_) => return Ok(Some("Logged in using workload identity".to_string())),
+             Ok(manager) => {
+-                eprintln!(
+-                    "{}",
+-                    workload_identity_status(manager.workload_identity_account())
+-                );
+-                std::process::exit(0);
+-            }
+-            Err(err) => {
+-                eprintln!("Error checking login status: {err}");
+-                std::process::exit(1);
++                return Ok(Some(workload_identity_status(
++                    manager.workload_identity_account(),
++                )));
+             }
 +            Err(error) => return Err(error.to_string()),
          }
      }
  
-@@ -463,93 +749,111 @@ pub async fn run_login_status(cli_config_overrides: CliConfigOverrides) -> ! {
+@@ -599,48 +886,31 @@ pub async fn run_login_status(cli_config_overrides: CliConfigOverrides) -> ! {
      {
          Ok(Some(auth)) => match auth.auth_mode() {
              AuthMode::ApiKey => match auth.get_token() {
 -                Ok(api_key) => {
--                    eprintln!("Logged in using an API key - {}", safe_format_key(&api_key));
+-                    eprintln!("API key configured - {}", safe_format_key(&api_key));
+-                    eprintln!("{API_KEY_AUTHENTICATION_NOTICE}");
 -                    std::process::exit(0);
 -                }
 -                Err(e) => {
@@ -478,7 +525,7 @@ index 22e607c..37d01d1 100644
 -                    std::process::exit(1);
 -                }
 +                Ok(api_key) => Ok(Some(format!(
-+                    "Logged in using an API key - {}",
++                    "API key configured - {}\n{API_KEY_AUTHENTICATION_NOTICE}",
 +                    safe_format_key(&api_key)
 +                ))),
 +                Err(error) => Err(format!("Unexpected error retrieving API key: {error}")),
@@ -516,13 +563,21 @@ index 22e607c..37d01d1 100644
          },
 -        Ok(None) => {
 -            eprintln!("Not logged in");
+-            std::process::exit(1);
+-        }
+-        Err(err) => {
+-            eprintln!("Error checking login status: {err}");
+-            std::process::exit(1);
+-        }
 +        Ok(None) => Ok(None),
 +        Err(error) => Err(error.to_string()),
-+    }
-+}
-+
-+pub async fn run_logout(cli_config_overrides: CliConfigOverrides) -> ! {
-+    let config = load_config_or_exit(cli_config_overrides).await;
+     }
+ }
+ 
+@@ -691,13 +961,57 @@ async fn logout_config_server(
+ 
+ pub async fn run_logout(cli_config_overrides: CliConfigOverrides) -> ! {
+     let config = load_config_or_exit(cli_config_overrides).await;
 +    let meshagent_result = MeshAgentAuth::from_environment().and_then(|auth| auth.logout());
 +    let openai_result = logout_openai(&config).await;
 +    match (meshagent_result, openai_result) {
@@ -535,10 +590,8 @@ index 22e607c..37d01d1 100644
 +            if let Err(error) = openai {
 +                eprintln!("Error logging out of OpenAI: {error}");
 +            }
-             std::process::exit(1);
-         }
--        Err(err) => {
--            eprintln!("Error checking login status: {err}");
++            std::process::exit(1);
++        }
 +    }
 +    std::process::exit(0);
 +}
@@ -550,14 +603,12 @@ index 22e607c..37d01d1 100644
 +        Ok(false) => eprintln!("Not logged in to OpenAI"),
 +        Err(error) => {
 +            eprintln!("Error logging out of OpenAI: {error}");
-             std::process::exit(1);
-         }
-     }
++            std::process::exit(1);
++        }
++    }
 +    std::process::exit(0);
- }
- 
--pub async fn run_logout(cli_config_overrides: CliConfigOverrides) -> ! {
--    let config = load_config_or_exit(cli_config_overrides).await;
++}
++
 +pub fn run_logout_meshagent() -> ! {
 +    match meshagent_auth_or_exit().logout() {
 +        Ok(true) => eprintln!("Successfully logged out of MeshAgent"),
@@ -572,6 +623,19 @@ index 22e607c..37d01d1 100644
 +
 +async fn logout_openai(config: &Config) -> Result<bool, String> {
      let auth_route_config = config.auth_route_config();
+     let config_server_logout = if config
+         .config_layer_stack
+         .requirements_toml()
+         .requires_remote_config()
+     {
+-        logout_config_server(&config, &Default::default()).await
++        logout_config_server(config, &Default::default()).await
+     } else {
+         Ok(false)
+     };
+@@ -742,53 +1056,37 @@ pub async fn run_logout(cli_config_overrides: CliConfigOverrides) -> ! {
+         eprintln!("Warning: failed to remove enterprise authorization; continuing account logout");
+     }
  
 -    let logged_out = match logout_with_revoke(
 +    let logged_out = logout_with_revoke(
@@ -589,6 +653,7 @@ index 22e607c..37d01d1 100644
 -        }
 -    };
 +    .map_err(|error| error.to_string())?;
+     drop(enterprise_guard);
  
      let cleared_bedrock_config =
 -        if let Some(paths) = ConfigEditsBuilder::bedrock_provider_config_paths_to_clear(&config) {
@@ -613,18 +678,26 @@ index 22e607c..37d01d1 100644
              false
          };
  
--    if logged_out || cleared_bedrock_config {
+-    let config_server_logged_out = match config_server_logout {
+-        Ok(removed) => removed,
+-        Err(error) => {
+-            eprintln!("Error logging out: {error}");
+-            std::process::exit(1);
+-        }
+-    };
+-    if logged_out || config_server_logged_out || cleared_bedrock_config {
 -        eprintln!("Successfully logged out");
 -    } else {
 -        eprintln!("Not logged in");
 -    }
 -    std::process::exit(0);
-+    Ok(logged_out || cleared_bedrock_config)
++    let config_server_logged_out = config_server_logout.map_err(|error| error.to_string())?;
++    Ok(logged_out || config_server_logged_out || cleared_bedrock_config)
  }
  
- async fn load_config_or_exit(cli_config_overrides: CliConfigOverrides) -> Config {
+ async fn load_managed_login_config_or_exit(cli_config_overrides: CliConfigOverrides) -> Config {
 diff --git a/codex-rs/cli/src/main.rs b/codex-rs/cli/src/main.rs
-index 7e8f038..4789b0f 100644
+index 326c963d..53c393a8 100644
 --- a/codex-rs/cli/src/main.rs
 +++ b/codex-rs/cli/src/main.rs
 @@ -1,6 +1,7 @@
@@ -635,7 +708,7 @@ index 7e8f038..4789b0f 100644
  use clap_complete::Shell;
  use clap_complete::generate;
  use codex_app_server_daemon::BootstrapOptions as AppServerBootstrapOptions;
-@@ -13,11 +14,19 @@ use codex_chatgpt::apply_command::run_apply_command;
+@@ -12,11 +13,19 @@ use codex_cli::cloud_config;
  use codex_cli::read_access_token_from_stdin;
  use codex_cli::read_api_key_from_stdin;
  use codex_cli::run_login_status;
@@ -643,7 +716,7 @@ index 7e8f038..4789b0f 100644
 +use codex_cli::run_login_status_openai;
  use codex_cli::run_login_with_access_token;
  use codex_cli::run_login_with_api_key;
- use codex_cli::run_login_with_chatgpt;
+ use codex_cli::run_login_with_browser;
  use codex_cli::run_login_with_device_code;
 +use codex_cli::run_login_with_meshagent;
  use codex_cli::run_logout;
@@ -652,10 +725,10 @@ index 7e8f038..4789b0f 100644
 +use codex_cli::run_meshagent_account_switch;
 +use codex_cli::run_meshagent_project_activate;
 +use codex_cli::run_meshagent_project_list;
- use codex_cloud_tasks::Cli as CloudTasksCli;
  use codex_exec::Cli as ExecCli;
  use codex_exec::Command as ExecCommand;
-@@ -159,6 +168,9 @@ enum Subcommand {
+ use codex_exec::ReviewArgs;
+@@ -164,6 +173,9 @@ enum Subcommand {
      /// Remove stored authentication credentials.
      Logout(LogoutCommand),
  
@@ -665,7 +738,7 @@ index 7e8f038..4789b0f 100644
      /// Manage external MCP servers for Codex.
      Mcp(McpCli),
  
-@@ -498,6 +510,14 @@ struct LoginCommand {
+@@ -516,6 +528,14 @@ struct LoginCommand {
      #[clap(skip)]
      config_overrides: CliConfigOverrides,
  
@@ -680,7 +753,7 @@ index 7e8f038..4789b0f 100644
      #[arg(
          long = "with-api-key",
          help = "Read the API key from stdin (e.g. `printenv OPENAI_API_KEY | codex login --with-api-key`)"
-@@ -539,13 +559,60 @@ struct LoginCommand {
+@@ -557,13 +577,60 @@ struct LoginCommand {
  #[derive(Debug, clap::Subcommand)]
  enum LoginSubcommand {
      /// Show login status.
@@ -742,7 +815,7 @@ index 7e8f038..4789b0f 100644
  }
  
  #[derive(Debug, Parser)]
-@@ -1570,37 +1637,80 @@ async fn cli_main(
+@@ -1755,37 +1822,80 @@ async fn dispatch_cli(
                  root_config_overrides.clone(),
              );
              match login_cli.action {
@@ -786,7 +859,7 @@ index 7e8f038..4789b0f 100644
 -                        let access_token = read_access_token_from_stdin();
 -                        run_login_with_access_token(login_cli.config_overrides, access_token).await;
 -                    } else {
--                        run_login_with_chatgpt(login_cli.config_overrides).await;
+-                        run_login_with_browser(login_cli.config_overrides).await;
 +                Some(LoginSubcommand::Switch(switch)) => {
 +                    if matches!(login_cli.provider, Some(LoginProvider::Openai)) {
 +                        eprintln!("Account switching is only supported for MeshAgent.");
@@ -844,14 +917,14 @@ index 7e8f038..4789b0f 100644
 +                            run_login_with_access_token(login_cli.config_overrides, access_token)
 +                                .await;
 +                        } else {
-+                            run_login_with_chatgpt(login_cli.config_overrides).await;
++                            run_login_with_browser(login_cli.config_overrides).await;
 +                        }
 +                    }
 +                },
              }
          }
          Some(Subcommand::Logout(mut logout_cli)) => {
-@@ -1613,7 +1723,24 @@ async fn cli_main(
+@@ -1798,7 +1908,24 @@ async fn dispatch_cli(
                  &mut logout_cli.config_overrides,
                  root_config_overrides.clone(),
              );
@@ -877,15 +950,15 @@ index 7e8f038..4789b0f 100644
          }
          Some(Subcommand::Completion(completion_cli)) => {
              reject_remote_mode_for_subcommand(
-@@ -2262,6 +2389,7 @@ fn unsupported_subcommand_name_for_strict_config(
-         Some(Subcommand::App(_)) => Some("app"),
+@@ -2446,6 +2573,7 @@ fn unsupported_subcommand_name_for_strict_config(
          Some(Subcommand::Login(_)) => Some("login"),
+         Some(Subcommand::GitCredential(_)) => Some("git-credential"),
          Some(Subcommand::Logout(_)) => Some("logout"),
 +        Some(Subcommand::Project(_)) => Some("project"),
          Some(Subcommand::Completion(_)) => Some("completion"),
          Some(Subcommand::Update) => Some("update"),
-         Some(Subcommand::Cloud(_)) => Some("cloud"),
-@@ -4901,6 +5029,50 @@ mod tests {
+         Some(Subcommand::Sandbox(_)) => Some("sandbox"),
+@@ -5011,6 +5139,50 @@ enabled = true
          );
      }
  
@@ -937,66 +1010,103 @@ index 7e8f038..4789b0f 100644
          let cli_args = std::iter::once("codex")
              .chain(std::iter::once("--strict-config"))
 diff --git a/codex-rs/cli/tests/app_server_daemon.rs b/codex-rs/cli/tests/app_server_daemon.rs
-index 002012a..24b32bd 100644
+index b8e31eae..fdf2cee5 100644
 --- a/codex-rs/cli/tests/app_server_daemon.rs
 +++ b/codex-rs/cli/tests/app_server_daemon.rs
-@@ -24,6 +24,10 @@ struct TestDaemon {
- impl TestDaemon {
-     fn new() -> Result<Self> {
-         let home = tempfile::Builder::new().tempdir_in("/tmp")?;
-+        std::fs::write(
-+            home.path().join("config.toml"),
-+            "model_provider = \"openai\"\n",
-+        )?;
-         let codex = codex_utils_cargo_bin::cargo_bin("codex")?;
-         let codex_source = std::fs::canonicalize(&codex)?;
-         let target = if cfg!(target_os = "macos") {
-@@ -36,7 +40,7 @@ impl TestDaemon {
-         let managed = standalone
-             .join("releases")
-             .join(&release_name)
--            .join("bin/codex");
-+            .join("codex");
-         std::fs::create_dir_all(managed.parent().context("managed bin parent")?)?;
-         // Preserve the installed path without invalidating the shared CLI's Rosetta cache.
-         #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-@@ -45,7 +49,7 @@ impl TestDaemon {
-             // Translate the fixture before timed daemon capability and readiness checks.
-             ensure!(
-                 Command::new(&managed)
--                    .env("CODEX_HOME", home.path())
-+                    .env("MESHAGENT_CODEX_HOME", home.path())
-                     .arg("--version")
-                     .output()?
-                     .status
-@@ -63,7 +67,7 @@ impl TestDaemon {
-             standalone.join("current"),
-         )?;
-         // Model a daemon that was previously launched and is currently stopped.
--        let state = home.path().join("app-server-daemon");
-+        let state = home.path().join("codex-app-server-daemon");
-         std::fs::create_dir(&state)?;
-         std::fs::write(state.join("app-server.stderr.log"), b"")?;
-         Ok(Self {
-@@ -75,7 +79,7 @@ impl TestDaemon {
+@@ -35,9 +35,6 @@ fn managed_daemon_restarts_from_deleted_working_directory() -> Result<()> {
+         String::from_utf8_lossy(&started.stderr)
+     );
+     let old_pid = daemon.pid("app-server.pid")?;
+-    let old_updater_pid = daemon.pid("app-server-updater.pid")?;
+-    signal(old_updater_pid, libc::SIGTERM)?;
+-    wait_for_exit(old_updater_pid)?;
  
-     fn command(&self) -> Command {
-         let mut command = Command::new(&self.codex);
--        command.env("CODEX_HOME", self.home.path());
-+        command.env("MESHAGENT_CODEX_HOME", self.home.path());
-         command
+     // Delete the restart caller's cwd without changing the test process's cwd.
+     let restarted = Command::new("/bin/sh")
+@@ -49,7 +46,7 @@ fn managed_daemon_restarts_from_deleted_working_directory() -> Result<()> {
+         .arg(&project)
+         .arg(&daemon.codex)
+         .current_dir(&project)
+-        .env("CODEX_HOME", daemon.home.path())
++        .env("MESHAGENT_CODEX_HOME", daemon.home.path())
+         .output()?;
+     ensure!(
+         restarted.status.success(),
+@@ -59,34 +56,22 @@ fn managed_daemon_restarts_from_deleted_working_directory() -> Result<()> {
+     let restarted: Value = serde_json::from_slice(&restarted.stdout)?;
+     assert_eq!(restarted["status"], "restarted");
+     assert_ne!(daemon.pid("app-server.pid")?, old_pid);
+-    assert_ne!(daemon.pid("app-server-updater.pid")?, old_updater_pid);
+     assert_eq!(daemon.lifecycle("version")?["status"], "running");
+-    let updater_socket = daemon
+-        .home
+-        .path()
+-        .join("app-server-daemon/app-server-updater.sock");
+-    let deadline = Instant::now() + Duration::from_secs(30);
+-    while std::os::unix::net::UnixStream::connect(&updater_socket).is_err() {
+-        ensure!(
+-            Instant::now() < deadline,
+-            "replacement updater did not become ready"
+-        );
+-        std::thread::sleep(Duration::from_millis(50));
+-    }
+     Ok(())
+ }
+ 
+ #[test]
++#[ignore = "MeshAgent distribution tooling owns package installation and updates"]
+ fn bootstrap_updater_is_ready_in_deep_codex_home() -> Result<()> {
+     let mut daemon = TestDaemon::new()?;
+     let deep_home = tempfile::Builder::new()
+         .prefix(&"deep-codex-home-".repeat(8))
+         .tempdir_in("/tmp")?;
+-    for name in ["packages", "app-server-daemon"] {
++    for name in ["packages", "codex-app-server-daemon"] {
+         std::fs::rename(daemon.home.path().join(name), deep_home.path().join(name))?;
      }
+     daemon.home = deep_home;
+-    let state = daemon.home.path().join("app-server-daemon");
++    let state = daemon.home.path().join("codex-app-server-daemon");
+     std::fs::write(
+         state.join("settings.json"),
+         br#"{"shutdownGraceSeconds":0}"#,
+@@ -103,9 +88,10 @@ fn bootstrap_updater_is_ready_in_deep_codex_home() -> Result<()> {
+ }
  
-@@ -93,7 +97,7 @@ impl TestDaemon {
-     }
- 
-     fn pid(&self, name: &str) -> Result<u32> {
--        let record = std::fs::read(self.home.path().join("app-server-daemon").join(name))
-+        let record = std::fs::read(self.home.path().join("codex-app-server-daemon").join(name))
-             .with_context(|| format!("failed to read {name}"))?;
-         Ok(serde_json::from_slice::<Value>(&record)?["pid"]
-             .as_u64()
-@@ -145,8 +149,10 @@ fn wait_for_exit(pid: u32) -> Result<()> {
+ #[test]
++#[ignore = "MeshAgent distribution tooling owns package installation and updates"]
+ fn bootstrap_reports_updater_bind_failure() -> Result<()> {
+     let daemon = TestDaemon::new()?;
+-    let state = daemon.home.path().join("app-server-daemon");
++    let state = daemon.home.path().join("codex-app-server-daemon");
+     std::fs::write(
+         state.join("settings.json"),
+         br#"{"shutdownGraceSeconds":0}"#,
+@@ -125,7 +111,10 @@ fn bootstrap_reports_updater_bind_failure() -> Result<()> {
+ #[test]
+ fn start_applies_feature_overrides_only_when_launching() -> Result<()> {
+     let daemon = TestDaemon::new()?;
+-    let settings_path = daemon.home.path().join("app-server-daemon/settings.json");
++    let settings_path = daemon
++        .home
++        .path()
++        .join("codex-app-server-daemon/settings.json");
+     std::fs::write(
+         &settings_path,
+         br#"{"updater":{"autoUpdateEnabled":false}}"#,
+@@ -161,7 +150,10 @@ fn start_applies_feature_overrides_only_when_launching() -> Result<()> {
+ #[test]
+ fn explicit_restart_applies_feature_overrides_and_preserves_saved_settings() -> Result<()> {
+     let daemon = TestDaemon::new()?;
+-    let settings_path = daemon.home.path().join("app-server-daemon/settings.json");
++    let settings_path = daemon
++        .home
++        .path()
++        .join("codex-app-server-daemon/settings.json");
+     std::fs::write(
+         &settings_path,
+         serde_json::to_vec(&serde_json::json!({
+@@ -253,8 +245,10 @@ fn explicit_restart_applies_feature_overrides_and_preserves_saved_settings() ->
  fn managed_identity_survives_locale_and_timezone_changes() -> Result<()> {
      let daemon = TestDaemon::new()?;
      let mut original = Vec::new();
@@ -1009,7 +1119,7 @@ index 002012a..24b32bd 100644
      for (action, locale, timezone, expected_status) in [
          ("start", "C", "UTC0", "started"),
          ("version", "en_AU.UTF-8", "PST8PDT", "running"),
-@@ -167,7 +173,6 @@ fn managed_identity_survives_locale_and_timezone_changes() -> Result<()> {
+@@ -275,7 +269,6 @@ fn managed_identity_survives_locale_and_timezone_changes() -> Result<()> {
          let output: Value = serde_json::from_slice(&output.stdout)?;
          assert_eq!(output["status"], expected_status);
          if action == "start" {
@@ -1017,7 +1127,7 @@ index 002012a..24b32bd 100644
              original = std::fs::read(&pid_file)?;
              let record: Value = serde_json::from_slice(&original)?;
              assert!(record["processIdentity"].is_object());
-@@ -189,19 +194,8 @@ fn managed_identity_survives_locale_and_timezone_changes() -> Result<()> {
+@@ -297,19 +290,8 @@ fn managed_identity_survives_locale_and_timezone_changes() -> Result<()> {
              );
          } else if action == "version" {
              assert_eq!(output["backend"], "pid");
@@ -1037,7 +1147,7 @@ index 002012a..24b32bd 100644
              let mut legacy: Value = serde_json::from_slice(&original)?;
              legacy
                  .as_object_mut()
-@@ -225,9 +219,6 @@ fn managed_identity_survives_locale_and_timezone_changes() -> Result<()> {
+@@ -333,9 +315,6 @@ fn managed_identity_survives_locale_and_timezone_changes() -> Result<()> {
                  String::from_utf8(result.stderr)?.replace(&legacy["pid"].to_string(), "[PID]");
              insta::assert_snapshot!(stderr, @"Error: cannot verify pid-managed process [PID]: legacy start time changed; PID record retained. Retry with the locale and timezone used to start the daemon. If the system clock changed, stop the original process before restarting the daemon");
          }
@@ -1047,7 +1157,7 @@ index 002012a..24b32bd 100644
      }
      assert!(!pid_file.exists());
      Ok(())
-@@ -250,13 +241,14 @@ fn package_ownership_check_does_not_start_an_updater() -> Result<()> {
+@@ -358,13 +337,14 @@ fn package_ownership_check_does_not_start_an_updater() -> Result<()> {
          "ownership check failed: {}",
          String::from_utf8_lossy(&output.stderr)
      );
@@ -1063,7 +1173,7 @@ index 002012a..24b32bd 100644
  fn managed_starts_ensure_one_updater_and_recover_a_missing_one() -> Result<()> {
      let daemon = TestDaemon::new()?;
      assert_eq!(daemon.lifecycle("start")?["status"], "started");
-@@ -271,7 +263,10 @@ fn managed_starts_ensure_one_updater_and_recover_a_missing_one() -> Result<()> {
+@@ -379,7 +359,10 @@ fn managed_starts_ensure_one_updater_and_recover_a_missing_one() -> Result<()> {
      signal(updater_pid, libc::SIGTERM)?;
      wait_for_exit(updater_pid)?;
      // A replacement updater also upgrades still-verifiable records left by an old CLI.
@@ -1075,7 +1185,7 @@ index 002012a..24b32bd 100644
      let mut legacy: Value = serde_json::from_slice(&std::fs::read(&server_record_path)?)?;
      let native = legacy.as_object_mut().unwrap().remove("processIdentity");
      std::fs::write(&server_record_path, serde_json::to_vec(&legacy)?)?;
-@@ -302,7 +297,7 @@ fn managed_starts_ensure_one_updater_and_recover_a_missing_one() -> Result<()> {
+@@ -410,7 +393,7 @@ fn managed_starts_ensure_one_updater_and_recover_a_missing_one() -> Result<()> {
          !daemon
              .home
              .path()
@@ -1084,7 +1194,7 @@ index 002012a..24b32bd 100644
              .exists()
      );
      assert_eq!(daemon.lifecycle("start")?["status"], "started");
-@@ -319,7 +314,7 @@ fn managed_starts_ensure_one_updater_and_recover_a_missing_one() -> Result<()> {
+@@ -427,7 +410,7 @@ fn managed_starts_ensure_one_updater_and_recover_a_missing_one() -> Result<()> {
  #[test]
  fn managed_start_succeeds_when_updater_record_is_invalid() -> Result<()> {
      let daemon = TestDaemon::new()?;
@@ -1093,7 +1203,7 @@ index 002012a..24b32bd 100644
      std::fs::create_dir_all(&state_dir)?;
      std::fs::write(state_dir.join("app-server-updater.pid"), "not a PID record")?;
  
-@@ -332,13 +327,17 @@ fn managed_start_succeeds_when_updater_record_is_invalid() -> Result<()> {
+@@ -440,13 +423,17 @@ fn managed_start_succeeds_when_updater_record_is_invalid() -> Result<()> {
  
  #[cfg(any(target_os = "linux", target_os = "macos"))]
  #[test]
@@ -1115,7 +1225,7 @@ index 002012a..24b32bd 100644
          let mut record: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
          record["processStartTime"] = "historical wall-clock start time".into();
          let replacement = path.with_extension("replacement");
-@@ -351,15 +350,14 @@ fn wall_clock_shift_keeps_server_and_updater_managed() -> Result<()> {
+@@ -459,17 +446,15 @@ fn wall_clock_shift_keeps_server_and_updater_managed() -> Result<()> {
      assert_eq!(version["backend"], "pid");
      assert_eq!(daemon.lifecycle("start")?["status"], "alreadyRunning");
      assert_eq!(daemon.pid("app-server.pid")?, server_pid);
@@ -1127,12 +1237,44 @@ index 002012a..24b32bd 100644
      Ok(())
  }
  
+ #[cfg(target_os = "linux")]
+ #[test]
+-fn managed_daemon_and_updater_start_with_busybox_ps() -> Result<()> {
++fn managed_daemon_starts_with_busybox_ps() -> Result<()> {
+     let daemon = TestDaemon::new()?;
+     // Simulate BusyBox rejecting the ps arguments, only for these CLI processes.
+     std::os::unix::fs::symlink("/bin/false", daemon.home.path().join("ps"))?;
+@@ -494,19 +479,22 @@ fn managed_daemon_and_updater_start_with_busybox_ps() -> Result<()> {
+         let response: Value = serde_json::from_slice(&output.stdout)?;
+         assert_eq!(response["status"], expected);
+         if action == "start" {
+-            for name in ["app-server.pid", "app-server-updater.pid"] {
+-                let record =
+-                    std::fs::read(daemon.home.path().join("app-server-daemon").join(name))?;
+-                let record: Value = serde_json::from_slice(&record)?;
+-                assert_eq!(record["processStartTime"], "");
+-                assert!(record["processIdentity"].is_object());
+-            }
++            let record = std::fs::read(
++                daemon
++                    .home
++                    .path()
++                    .join("codex-app-server-daemon/app-server.pid"),
++            )?;
++            let record: Value = serde_json::from_slice(&record)?;
++            assert_eq!(record["processStartTime"], "");
++            assert!(record["processIdentity"].is_object());
+         }
+     }
+     Ok(())
+ }
+ 
  #[test]
 +#[ignore = "MeshAgent distribution tooling owns package installation and updates"]
  fn managed_start_keeps_updater_on_marker_mismatch_but_stops_it_for_pin() -> Result<()> {
      let daemon = TestDaemon::new()?;
      assert_eq!(daemon.lifecycle("start")?["status"], "started");
-@@ -391,18 +389,22 @@ fn managed_start_keeps_updater_on_marker_mismatch_but_stops_it_for_pin() -> Resu
+@@ -538,18 +526,22 @@ fn managed_start_keeps_updater_on_marker_mismatch_but_stops_it_for_pin() -> Resu
          !daemon
              .home
              .path()
@@ -1157,7 +1299,7 @@ index 002012a..24b32bd 100644
      std::fs::write(
          &settings,
          serde_json::to_vec(&serde_json::json!({
-@@ -456,12 +458,17 @@ fn unmanaged_app_server_does_not_launch_updater() -> Result<()> {
+@@ -603,12 +595,17 @@ fn unmanaged_app_server_does_not_launch_updater() -> Result<()> {
      let output = daemon.lifecycle("start")?;
      assert_eq!(output["status"], "alreadyRunning");
      assert_eq!(output["backend"], Value::Null);
@@ -1177,7 +1319,7 @@ index 002012a..24b32bd 100644
              .exists()
      );
      Ok(())
-@@ -470,14 +477,14 @@ fn unmanaged_app_server_does_not_launch_updater() -> Result<()> {
+@@ -617,14 +614,14 @@ fn unmanaged_app_server_does_not_launch_updater() -> Result<()> {
  #[test]
  fn manual_update_rejects_an_unowned_installation() -> Result<()> {
      let daemon = TestDaemon::new()?;
@@ -1199,66 +1341,71 @@ index 002012a..24b32bd 100644
      assert!(daemon.pid("app-server.pid").is_err());
      assert!(daemon.pid("app-server-updater.pid").is_err());
      Ok(())
-@@ -501,8 +508,8 @@ fn packaged_daemon_launch(action: &str, initial: InitialDaemon) -> Result<()> {
-     for directory in ["bin", "codex-path", "codex-resources"] {
-         std::fs::create_dir_all(package.join(directory))?;
+diff --git a/codex-rs/cli/tests/app_server_daemon/support.rs b/codex-rs/cli/tests/app_server_daemon/support.rs
+index 5a2a0d51..de99e9fa 100644
+--- a/codex-rs/cli/tests/app_server_daemon/support.rs
++++ b/codex-rs/cli/tests/app_server_daemon/support.rs
+@@ -23,6 +23,10 @@ pub(super) struct TestDaemon {
+ impl TestDaemon {
+     pub(super) fn new() -> Result<Self> {
+         let home = tempfile::Builder::new().tempdir_in("/tmp")?;
++        std::fs::write(
++            home.path().join("config.toml"),
++            "model_provider = \"openai\"\n",
++        )?;
+         let codex = codex_utils_cargo_bin::cargo_bin("codex")?;
+         let codex_source = std::fs::canonicalize(&codex)?;
+         let target = if cfg!(target_os = "macos") {
+@@ -35,7 +39,7 @@ impl TestDaemon {
+         let managed = standalone
+             .join("releases")
+             .join(&release_name)
+-            .join("bin/codex");
++            .join("codex");
+         std::fs::create_dir_all(managed.parent().context("managed bin parent")?)?;
+         // Preserve the installed path without invalidating the shared CLI's Rosetta cache.
+         #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+@@ -44,7 +48,7 @@ impl TestDaemon {
+             // Translate the fixture before timed daemon capability and readiness checks.
+             ensure!(
+                 Command::new(&managed)
+-                    .env("CODEX_HOME", home.path())
++                    .env("MESHAGENT_CODEX_HOME", home.path())
+                     .arg("--version")
+                     .output()?
+                     .status
+@@ -62,7 +66,7 @@ impl TestDaemon {
+             standalone.join("current"),
+         )?;
+         // Model a daemon that was previously launched and is currently stopped.
+-        let state = home.path().join("app-server-daemon");
++        let state = home.path().join("codex-app-server-daemon");
+         std::fs::create_dir(&state)?;
+         std::fs::write(state.join("app-server.stderr.log"), b"")?;
+         Ok(Self {
+@@ -74,7 +78,7 @@ impl TestDaemon {
+ 
+     pub(super) fn command(&self) -> Command {
+         let mut command = Command::new(&self.codex);
+-        command.env("CODEX_HOME", self.home.path());
++        command.env("MESHAGENT_CODEX_HOME", self.home.path());
+         command
      }
--    copy_executable(&daemon.codex, &package.join("bin/codex"))?;
--    daemon.codex = package.join("bin/codex");
-+    copy_executable(&daemon.codex, &package.join("codex"))?;
-+    daemon.codex = package.join("codex");
-     for helper in [
-         "bin/codex-code-mode-host",
-         "codex-path/rg",
-@@ -533,7 +540,7 @@ fn packaged_daemon_launch(action: &str, initial: InitialDaemon) -> Result<()> {
-         std::os::unix::fs::symlink(&package, standalone.join("current"))?;
+ 
+@@ -92,7 +96,7 @@ impl TestDaemon {
      }
-     let cli_selection = standalone.join("current").canonicalize()?;
--    let state = daemon.home.path().join("app-server-daemon");
-+    let state = daemon.home.path().join("codex-app-server-daemon");
-     if initial == InitialDaemon::Missing {
-         std::fs::remove_file(state.join("app-server.stderr.log"))?;
-     }
-@@ -642,7 +649,7 @@ fn packaged_daemon_launch(action: &str, initial: InitialDaemon) -> Result<()> {
-         assert_eq!(
-             output["managedCodexPath"],
-             current
--                .join("bin/codex")
-+                .join("codex")
-                 .to_str()
-                 .context("managed path is not UTF-8")?
-         );
-@@ -670,21 +677,25 @@ fn packaged_daemon_launch(action: &str, initial: InitialDaemon) -> Result<()> {
- }
  
- #[test]
-+#[ignore = "MeshAgent distribution tooling owns package installation and updates"]
- fn packaged_daemon_start_and_explicit_replacement() -> Result<()> {
-     packaged_daemon_launch("start", InitialDaemon::Missing)
- }
- 
- #[test]
-+#[ignore = "MeshAgent distribution tooling owns package installation and updates"]
- fn packaged_daemon_restart_seeds_local_package() -> Result<()> {
-     packaged_daemon_launch("restart", InitialDaemon::Missing)
- }
- 
- #[test]
-+#[ignore = "MeshAgent distribution tooling owns package installation and updates"]
- fn packaged_daemon_bootstrap_seeds_local_package() -> Result<()> {
-     packaged_daemon_launch("bootstrap", InitialDaemon::Missing)
- }
- 
- #[test]
-+#[ignore = "MeshAgent distribution tooling owns package installation and updates"]
- fn packaged_daemon_explicit_replacement_migrates_running_legacy() -> Result<()> {
-     packaged_daemon_launch("start", InitialDaemon::Legacy)
- }
+     pub(super) fn pid(&self, name: &str) -> Result<u32> {
+-        let record = std::fs::read(self.home.path().join("app-server-daemon").join(name))
++        let record = std::fs::read(self.home.path().join("codex-app-server-daemon").join(name))
+             .with_context(|| format!("failed to read {name}"))?;
+         Ok(serde_json::from_slice::<Value>(&record)?["pid"]
+             .as_u64()
 diff --git a/codex-rs/cli/tests/daemon_startup.rs b/codex-rs/cli/tests/daemon_startup.rs
-index 67eff23..2966806 100644
+index ba12e773..9ca4038a 100644
 --- a/codex-rs/cli/tests/daemon_startup.rs
 +++ b/codex-rs/cli/tests/daemon_startup.rs
-@@ -55,6 +55,7 @@ async fn daemon_exclusion_survives_fork_picker() -> Result<()> {
+@@ -105,6 +105,7 @@ async fn daemon_exclusion_survives_fork_picker() -> Result<()> {
  }
  
  #[tokio::test]
@@ -1266,15 +1413,25 @@ index 67eff23..2966806 100644
  async fn daemon_auto_start_preserves_bedrock_onboarding() -> Result<()> {
      daemon_startup("bedrock").await
  }
-@@ -92,6 +93,7 @@ async fn restrictive_launcher_uses_embedded_if_daemon_cannot_start() -> Result<(
- 
- #[tokio::test]
- #[cfg(unix)]
-+#[ignore = "MeshAgent default authentication replaces the upstream default-provider Bedrock wizard"]
- async fn bedrock_onboarding_leaves_a_running_daemon_untouched() -> Result<()> {
-     daemon_startup("bedrock-running").await
+@@ -123,7 +124,7 @@ async fn elevated_local_tui_uses_embedded_without_starting_daemon() -> Result<()
+     let home = tempfile::tempdir()?;
+     for operation in ["start", "restart"] {
+         let output = Command::new(&codex)
+-            .env("CODEX_HOME", home.path())
++            .env("MESHAGENT_CODEX_HOME", home.path())
+             .args(["app-server", "daemon", operation])
+             .output()?;
+         ensure!(
+@@ -136,7 +137,7 @@ async fn elevated_local_tui_uses_embedded_without_starting_daemon() -> Result<()
+             String::from_utf8_lossy(&output.stderr)
+         );
+     }
+-    ensure!(!home.path().join("app-server-daemon").exists());
++    ensure!(!home.path().join("codex-app-server-daemon").exists());
+     Ok(())
  }
-@@ -108,7 +110,7 @@ async fn daemon_startup(command: &str) -> Result<()> {
+ 
+@@ -196,7 +197,7 @@ async fn daemon_startup(command: &str) -> Result<()> {
      #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
      anyhow::ensure!(
          Command::new(&codex)
@@ -1283,16 +1440,7 @@ index 67eff23..2966806 100644
              .arg("--version")
              .output()?
              .status
-@@ -118,7 +120,7 @@ async fn daemon_startup(command: &str) -> Result<()> {
-     fs::write(
-         home.path().join("config.toml"),
-         format!(
--            "model = \"gpt-5.6-terra\"\n\
-+            "model_provider = \"openai\"\nmodel = \"gpt-5.6-terra\"\n\
-          features.bedrock_setup_wizard = true\ncli_auth_credentials_store = \"file\"\n\
-          suppress_unstable_features_warning = true\nanalytics.enabled = false\n\
-          windows.sandbox = \"unelevated\"\n\
-@@ -152,7 +154,10 @@ async fn daemon_startup(command: &str) -> Result<()> {
+@@ -304,7 +305,10 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
      ] {
          env.remove(key);
      }
@@ -1304,7 +1452,7 @@ index 67eff23..2966806 100644
      env.insert(
          "CODEX_SQLITE_HOME".into(),
          home.path().display().to_string(),
-@@ -164,18 +169,18 @@ async fn daemon_startup(command: &str) -> Result<()> {
+@@ -329,9 +333,9 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
          // A selected package with a stopped daemon avoids installing a release.
          let managed = home
              .path()
@@ -1316,28 +1464,33 @@ index 67eff23..2966806 100644
          // Hard links change the executable's ctime and invalidate Rosetta's translation cache.
          #[cfg(unix)]
          std::os::unix::fs::symlink(&codex, &managed)?;
-         #[cfg(not(unix))]
-         fs::hard_link(&codex, &managed).or_else(|_| fs::copy(&codex, &managed).map(|_| ()))?;
+@@ -339,10 +343,12 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
+         fs::hard_link(&codex, &managed)
+             .or_else(|_| codex_utils_cargo_bin::copy_executable(&codex, &managed))?;
          if command != "restrictive-job" {
--            fs::create_dir(home.path().join("app-server-daemon"))?;
-+            fs::create_dir(home.path().join("codex-app-server-daemon"))?;
+-            codex_uds::prepare_private_socket_directory(&home.path().join("app-server-daemon"))
+-                .await?;
++            codex_uds::prepare_private_socket_directory(
++                &home.path().join("codex-app-server-daemon"),
++            )
++            .await?;
              fs::write(
 -                home.path().join("app-server-daemon/settings.json"),
 +                home.path().join("codex-app-server-daemon/settings.json"),
                  if persisted {
                      r#"{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false},"featureOverrides":{"api_key_model_discovery":true}}"#
                  } else {
-@@ -184,7 +189,7 @@ async fn daemon_startup(command: &str) -> Result<()> {
+@@ -351,7 +357,7 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
              )?;
          }
      }
 -    let pid_file = home.path().join("app-server-daemon/daemon.pid");
 +    let pid_file = home.path().join("codex-app-server-daemon/app-server.pid");
      let result = async {
-         let mut existing_daemon = if command == "bedrock-running" || (mismatch && !disabling) {
-             let started = Command::new(&codex)
-@@ -310,7 +315,7 @@ async fn daemon_startup(command: &str) -> Result<()> {
-                 {
+         let mut existing_daemon = if matches!(command, "bedrock-running" | "discovered" | "agents-no-daemon")
+             || command == "oss-custom-cli"
+@@ -624,7 +630,7 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
+                     }
                      if disabling && *ready == "Backgroundserverhasincompatiblefeaturesettings" {
                          existing_daemon = Some(fs::read(&pid_file)?);
 -                        let settings: serde_json::Value = serde_json::from_slice(&fs::read(home.path().join("app-server-daemon/settings.json"))?)?;
@@ -1345,20 +1498,38 @@ index 67eff23..2966806 100644
                          if persisted {
                              ensure!(settings["featureOverrides"]["api_key_model_discovery"] == true);
                          } else {
-@@ -331,7 +336,7 @@ async fn daemon_startup(command: &str) -> Result<()> {
+@@ -676,7 +682,7 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
+                             ensure!(text.contains("Server:Localbackgroundserver") == restart);
+                             if restart {
+                                 let settings: serde_json::Value = serde_json::from_slice(
+-                                    &fs::read(home.path().join("app-server-daemon/settings.json"))?
++                                    &fs::read(home.path().join("codex-app-server-daemon/settings.json"))?
+                                 )?;
+                                 let flag = if disabling && !persisted {
+                                     "auth_elicitation"
+@@ -688,7 +694,7 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
                          }
                      } else if command == "start" {
                          ensure!(text.contains("Server:Localbackgroundserver"));
 -                        ensure!(home.path().join("app-server-daemon/daemon.pid").exists());
-+                        ensure!(home.path().join("codex-app-server-daemon/app-server.pid").exists());
++                        ensure!(pid_file.exists());
+                     } else if command == "oss-custom-config" {
+                         ensure!(!pid_file.exists(), "custom provider started a daemon");
+                     } else if command == "discovered" {
+@@ -697,7 +703,7 @@ model_providers.local = {{ name = "local", base_url = "{}/v1", wire_api = "respo
                      } else if let Some(existing_daemon) = &existing_daemon {
                          ensure!(fs::read(&pid_file)? == *existing_daemon);
-                     } else if bedrock_onboarding || command == "restrictive-job" {
+                     } else if elevated_launch {
+-                        ensure!(!home.path().join("app-server-daemon").exists());
++                        ensure!(!home.path().join("codex-app-server-daemon").exists());
+                         ensure!(!home.path().join("packages/app-server-daemon").exists());
+                     } else if bedrock_onboarding {
+                         ensure!(pid_file.exists() != elevated);
 diff --git a/codex-rs/cli/tests/daemon_telemetry.rs b/codex-rs/cli/tests/daemon_telemetry.rs
-index 48ea0b2..90d18a8 100644
+index 1d34cefe..aea4abd9 100644
 --- a/codex-rs/cli/tests/daemon_telemetry.rs
 +++ b/codex-rs/cli/tests/daemon_telemetry.rs
-@@ -33,7 +33,7 @@ async fn foreground_update_respects_consent_and_reports_unconfirmed() -> anyhow:
+@@ -34,7 +34,7 @@ async fn foreground_update_honors_metrics_exporter_and_reports_unconfirmed() ->
          let mut command = tokio::process::Command::new(&codex);
          command
              .current_dir(home.path())
@@ -1368,7 +1539,7 @@ index 48ea0b2..90d18a8 100644
              .arg("app-server");
          if analytics_default_enabled {
 diff --git a/codex-rs/cli/tests/debug_models.rs b/codex-rs/cli/tests/debug_models.rs
-index f9b0503..2caeeb7 100644
+index f9b05034..2caeeb7f 100644
 --- a/codex-rs/cli/tests/debug_models.rs
 +++ b/codex-rs/cli/tests/debug_models.rs
 @@ -1,11 +1,21 @@
@@ -1466,7 +1637,7 @@ index f9b0503..2caeeb7 100644
 +    Ok(())
 +}
 diff --git a/codex-rs/cli/tests/doctor_path_safety.rs b/codex-rs/cli/tests/doctor_path_safety.rs
-index 0b53ebb..ecb3ad1 100644
+index a91de8b9..b2c425ee 100644
 --- a/codex-rs/cli/tests/doctor_path_safety.rs
 +++ b/codex-rs/cli/tests/doctor_path_safety.rs
 @@ -50,7 +50,7 @@ impl Fixture {
@@ -1478,7 +1649,7 @@ index 0b53ebb..ecb3ad1 100644
                      .arg("--version")
                      .output()?
                      .status
-@@ -124,7 +124,7 @@ wire_api = "responses"
+@@ -119,7 +119,7 @@ wire_api = "responses"
          let mut command = assert_cmd::Command::new(&self.program);
          command
              .current_dir(&self.workspace)
@@ -1488,10 +1659,10 @@ index 0b53ebb..ecb3ad1 100644
              .env("PATH", &self.path)
              .env("CODEX_TEST_HELPER_MARKER", &self.marker)
 diff --git a/codex-rs/cli/tests/exec_server/pid_namespace_tests.rs b/codex-rs/cli/tests/exec_server/pid_namespace_tests.rs
-index 6129e7f..bad1e59 100644
+index 0139c7f6..844e2374 100644
 --- a/codex-rs/cli/tests/exec_server/pid_namespace_tests.rs
 +++ b/codex-rs/cli/tests/exec_server/pid_namespace_tests.rs
-@@ -82,7 +82,7 @@ exec "${0%/*}/real-bwrap" "$@"
+@@ -83,7 +83,7 @@ exec "${0%/*}/real-bwrap" "$@"
                  "linux_sandbox_pid_namespace = 'inherit'\n")?;
              let mut command = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
              command.args(["exec-server", "--listen", "stdio"])
@@ -1501,7 +1672,7 @@ index 6129e7f..bad1e59 100644
                  .env("CODEX_LINUX_SANDBOX_PID_NAMESPACE", "inherit")
                  .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
 diff --git a/codex-rs/cli/tests/exec_server_websocket_auth.rs b/codex-rs/cli/tests/exec_server_websocket_auth.rs
-index d759de2..4906e6d 100644
+index d759de2d..4906e6de 100644
 --- a/codex-rs/cli/tests/exec_server_websocket_auth.rs
 +++ b/codex-rs/cli/tests/exec_server_websocket_auth.rs
 @@ -43,7 +43,7 @@ async fn exec_server_websocket_auth_gates_rpc_connections() -> Result<()> {
@@ -1541,7 +1712,7 @@ index d759de2..4906e6d 100644
                  .stdout(Stdio::piped())
                  .stderr(Stdio::inherit())
 diff --git a/codex-rs/cli/tests/login.rs b/codex-rs/cli/tests/login.rs
-index 5bd589d..4ed46ef 100644
+index bc58e436..25e65b70 100644
 --- a/codex-rs/cli/tests/login.rs
 +++ b/codex-rs/cli/tests/login.rs
 @@ -12,6 +12,7 @@ use codex_login::AuthKeyringBackendKind;
@@ -1569,15 +1740,54 @@ index 5bd589d..4ed46ef 100644
      )?;
      Ok(())
  }
-@@ -56,6 +59,7 @@ fn login_with_api_key_reads_stdin_and_writes_auth_json() -> Result<()> {
-         "-c",
-         "forced_login_method=\"api\"",
-         "login",
-+        "--provider=openai",
-         "--with-api-key",
-     ])
-     .write_stdin("sk-test\n")
-@@ -71,6 +75,145 @@ fn login_with_api_key_reads_stdin_and_writes_auth_json() -> Result<()> {
+@@ -103,6 +106,7 @@ fn login_with_api_key_reads_stdin_and_writes_auth_json() -> Result<()> {
+             "-c",
+             "forced_login_method=\"api\"",
+             "login",
++            "--provider=openai",
+             "--with-api-key",
+         ])
+         .write_stdin("sk-test\n")
+@@ -122,7 +126,7 @@ fn login_with_api_key_reads_stdin_and_writes_auth_json() -> Result<()> {
+         .env_remove(CODEX_ACCESS_TOKEN_ENV_VAR)
+         .env_remove(OPENAI_FEDERATION_RULE_ID_ENV_VAR)
+         .env_remove(OPENAI_IDENTITY_TOKEN_FILE_ENV_VAR)
+-        .args(["login", "status"])
++        .args(["login", "status", "--provider=openai"])
+         .assert()
+         .success();
+     insta::assert_snapshot!(String::from_utf8_lossy(&status.get_output().stderr), @r"
+@@ -130,7 +134,10 @@ fn login_with_api_key_reads_stdin_and_writes_auth_json() -> Result<()> {
+     Authentication is checked when you send a request.
+     ");
+ 
+-    for args in [vec!["login"], vec!["login", "--device-auth"]] {
++    for args in [
++        vec!["login", "--provider=openai"],
++        vec!["login", "--provider=openai", "--device-auth"],
++    ] {
+         codex_command(codex_home.path())?
+             .args(["-c", "forced_login_method=\"api\""])
+             .args(args)
+@@ -154,7 +161,7 @@ fn api_key_auth_commands_work_when_log_dir_is_unavailable() -> Result<()> {
+     )?;
+ 
+     codex_command(codex_home.path())?
+-        .args(["login", "--with-api-key"])
++        .args(["login", "--provider=openai", "--with-api-key"])
+         .write_stdin("sk-test\n")
+         .assert()
+         .success()
+@@ -165,7 +172,7 @@ fn api_key_auth_commands_work_when_log_dir_is_unavailable() -> Result<()> {
+     );
+ 
+     codex_command(codex_home.path())?
+-        .args(["login", "status"])
++        .args(["login", "status", "--provider=openai"])
+         .assert()
+         .success()
+         .stderr(contains("API key"));
+@@ -180,6 +187,145 @@ fn api_key_auth_commands_work_when_log_dir_is_unavailable() -> Result<()> {
      Ok(())
  }
  
@@ -1723,7 +1933,7 @@ index 5bd589d..4ed46ef 100644
  #[test]
  fn login_status_reports_auth_storage_errors() -> Result<()> {
      let codex_home = TempDir::new()?;
-@@ -78,7 +221,7 @@ fn login_status_reports_auth_storage_errors() -> Result<()> {
+@@ -187,7 +333,7 @@ fn login_status_reports_auth_storage_errors() -> Result<()> {
      std::fs::write(codex_home.path().join("auth.json"), "{invalid json")?;
  
      codex_command(codex_home.path())?
@@ -1732,16 +1942,7 @@ index 5bd589d..4ed46ef 100644
          .assert()
          .failure()
          .stderr(contains("Error checking login status:"));
-@@ -96,7 +239,7 @@ fn login_status_validates_configured_workload_identity() -> Result<()> {
-         .env_remove(CODEX_ACCESS_TOKEN_ENV_VAR)
-         .env(OPENAI_FEDERATION_RULE_ID_ENV_VAR, "rule-test")
-         .env(OPENAI_IDENTITY_TOKEN_FILE_ENV_VAR, &missing_assertion)
--        .args(["login", "status"])
-+        .args(["login", "status", "--provider=openai"])
-         .assert()
-         .failure()
-         .stderr(contains("could not read workload identity assertion file"));
-@@ -189,7 +332,7 @@ fn login_with_access_token_rejects_invalid_jwt() -> Result<()> {
+@@ -380,7 +526,7 @@ fn login_with_access_token_rejects_invalid_jwt() -> Result<()> {
      write_file_auth_config(codex_home.path())?;
  
      let mut cmd = codex_command(codex_home.path())?;
@@ -1750,7 +1951,7 @@ index 5bd589d..4ed46ef 100644
          .write_stdin("not-a-jwt\n")
          .assert()
          .failure()
-@@ -217,7 +360,7 @@ async fn debug_prompt_input_follows_authenticated_attribution_setting() -> Resul
+@@ -408,7 +554,7 @@ async fn debug_prompt_input_follows_authenticated_attribution_setting() -> Resul
      std::fs::write(
          codex_home.path().join("config.toml"),
          format!(
@@ -1759,7 +1960,7 @@ index 5bd589d..4ed46ef 100644
              server.uri()
          ),
      )?;
-@@ -314,7 +457,13 @@ async fn device_login_revokes_existing_auth_before_requesting_new_tokens() -> Re
+@@ -505,7 +651,13 @@ async fn device_login_revokes_existing_auth_before_requesting_new_tokens() -> Re
      .env("no_proxy", "127.0.0.1,localhost")
      .env_remove("CODEX_ACCESS_TOKEN")
      .env_remove("OPENAI_API_KEY")
@@ -1775,10 +1976,10 @@ index 5bd589d..4ed46ef 100644
      .success()
      .stderr(contains("Successfully logged in"));
 diff --git a/codex-rs/cli/tests/mcp_login.rs b/codex-rs/cli/tests/mcp_login.rs
-index 4684e13..e65c2f6 100644
+index 85ef5368..56d3c745 100644
 --- a/codex-rs/cli/tests/mcp_login.rs
 +++ b/codex-rs/cli/tests/mcp_login.rs
-@@ -104,7 +104,7 @@ impl Fixture {
+@@ -137,7 +137,7 @@ impl Fixture {
          let mut child = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
              .kill_on_drop(true)
              .current_dir(self.home.path())
@@ -1787,7 +1988,7 @@ index 4684e13..e65c2f6 100644
              .env("NO_PROXY", "127.0.0.1,localhost")
              .env("no_proxy", "127.0.0.1,localhost")
              .args(["mcp", "login", "manual", "--no-browser"])
-@@ -234,7 +234,7 @@ async fn add_persists_client_secret_for_subsequent_login_without_disclosure() ->
+@@ -293,7 +293,7 @@ async fn add_persists_client_secret_for_subsequent_login_without_disclosure() ->
          Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
              .kill_on_drop(true)
              .current_dir(fixture.home.path())
@@ -1797,7 +1998,7 @@ index 4684e13..e65c2f6 100644
              .env("no_proxy", "127.0.0.1,localhost")
              .args([
 diff --git a/codex-rs/cli/tests/sandbox_tty.rs b/codex-rs/cli/tests/sandbox_tty.rs
-index d22c98f..a655fa8 100644
+index d22c98f0..a655fa8e 100644
 --- a/codex-rs/cli/tests/sandbox_tty.rs
 +++ b/codex-rs/cli/tests/sandbox_tty.rs
 @@ -57,7 +57,7 @@ async fn sandbox_blocks_terminal_input_injection() -> anyhow::Result<()> {
@@ -1810,10 +2011,10 @@ index d22c98f..a655fa8 100644
      );
  
 diff --git a/codex-rs/cli/tests/worktree.rs b/codex-rs/cli/tests/worktree.rs
-index 1ec06aa..e12a658 100644
+index 94c5450a..dd044e8e 100644
 --- a/codex-rs/cli/tests/worktree.rs
 +++ b/codex-rs/cli/tests/worktree.rs
-@@ -238,7 +238,7 @@ trust_level = "trusted"
+@@ -241,7 +241,7 @@ trust_level = "trusted"
      #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
      anyhow::ensure!(
          Command::new(&program)
@@ -1822,7 +2023,7 @@ index 1ec06aa..e12a658 100644
              .arg("--version")
              .output()?
              .status
-@@ -246,7 +246,7 @@ trust_level = "trusted"
+@@ -249,7 +249,7 @@ trust_level = "trusted"
          "failed to prepare CLI test executable"
      );
      let mut env: HashMap<String, String> = std::env::vars().collect();
@@ -1831,7 +2032,7 @@ index 1ec06aa..e12a658 100644
      env.insert("CODEX_SQLITE_HOME".into(), home.display().to_string());
      env.insert("NO_PROXY".into(), "127.0.0.1,localhost".into());
      env.insert("no_proxy".into(), "127.0.0.1,localhost".into());
-@@ -274,7 +274,7 @@ trust_level = "trusted"
+@@ -281,7 +281,7 @@ trust_level = "trusted"
          }
      }
      let _daemon = if backend == "daemon" {
@@ -1840,10 +2041,10 @@ index 1ec06aa..e12a658 100644
          fs::create_dir_all(&bin)?;
          let managed = bin.join(if cfg!(windows) { "codex.exe" } else { "codex" });
          // Hard links change the executable's ctime and invalidate Rosetta's translation cache.
-@@ -282,9 +282,9 @@ trust_level = "trusted"
-         std::os::unix::fs::symlink(program.canonicalize()?, &managed)?;
+@@ -290,9 +290,9 @@ trust_level = "trusted"
          #[cfg(not(unix))]
-         fs::hard_link(&program, &managed).or_else(|_| fs::copy(&program, &managed).map(|_| ()))?;
+         fs::hard_link(&program, &managed)
+             .or_else(|_| codex_utils_cargo_bin::copy_executable(&program, &managed))?;
 -        fs::create_dir(home.join("app-server-daemon"))?;
 +        fs::create_dir(home.join("codex-app-server-daemon"))?;
          fs::write(
@@ -1852,7 +2053,7 @@ index 1ec06aa..e12a658 100644
              r#"{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false}}"#,
          )?;
          let mut daemon_stop = Command::new(&program);
-@@ -561,29 +561,7 @@ trust_level = "trusted"
+@@ -625,29 +625,7 @@ trust_level = "trusted"
              );
          }
          if matches!(startup_result, Ok(Ok(()))) && renamed.is_ok() {
@@ -1883,7 +2084,7 @@ index 1ec06aa..e12a658 100644
          } else {
              session.terminate();
          }
-@@ -615,14 +593,6 @@ trust_level = "trusted"
+@@ -680,14 +658,6 @@ trust_level = "trusted"
                  .flat_map(|resource| resource["scopeMetrics"].as_array().into_iter().flatten())
                  .flat_map(|scope| scope["metrics"].as_array().into_iter().flatten())
                  .collect::<Vec<_>>();
@@ -1899,18 +2100,18 @@ index 1ec06aa..e12a658 100644
                  .iter()
                  .filter(|metric| metric["name"] == "codex.tui.start")
 diff --git a/codex-rs/core/src/config/mod.rs b/codex-rs/core/src/config/mod.rs
-index 60c6f65..13150a5 100644
+index e4b41e72..e283dfb7 100644
 --- a/codex-rs/core/src/config/mod.rs
 +++ b/codex-rs/core/src/config/mod.rs
-@@ -311,6 +311,7 @@ pub(crate) async fn test_config() -> Config {
-     Config::load_from_base_config_with_overrides(
-         ConfigToml {
-             model: Some("gpt-5.5".to_string()),
+@@ -349,6 +349,7 @@ pub(crate) async fn test_config() -> Config {
+                 ])
+                 .into(),
+             ),
 +            model_provider: Some("openai".to_string()),
              ..Default::default()
          },
          ConfigOverrides::default(),
-@@ -3816,7 +3817,7 @@ impl Config {
+@@ -4286,7 +4287,7 @@ impl Config {
          let model_provider_id = config_layer_stack.required_model_provider().map(str::to_string)
              .or(model_provider)
              .or(cfg.model_provider)
@@ -1920,10 +2121,10 @@ index 60c6f65..13150a5 100644
              .get(&model_provider_id)
              .ok_or_else(|| {
 diff --git a/codex-rs/core/src/session/tests.rs b/codex-rs/core/src/session/tests.rs
-index 13ebc68..c6ebbfe 100644
+index 97cea507..a5e82f49 100644
 --- a/codex-rs/core/src/session/tests.rs
 +++ b/codex-rs/core/src/session/tests.rs
-@@ -4740,6 +4740,7 @@ async fn build_test_config(codex_home: &Path) -> Config {
+@@ -4889,6 +4889,7 @@ async fn build_test_config(codex_home: &Path) -> Config {
          .codex_home(codex_home.to_path_buf())
          .harness_overrides(ConfigOverrides {
              model: Some("gpt-5.5".to_string()),
@@ -1931,23 +2132,11 @@ index 13ebc68..c6ebbfe 100644
              ..Default::default()
          })
          .build()
-diff --git a/codex-rs/core/tests/common/Cargo.toml b/codex-rs/core/tests/common/Cargo.toml
-index 5644a06..69f8c7c 100644
---- a/codex-rs/core/tests/common/Cargo.toml
-+++ b/codex-rs/core/tests/common/Cargo.toml
-@@ -42,6 +42,7 @@ opentelemetry_sdk = { workspace = true }
- regex-lite = { workspace = true }
- serde_json = { workspace = true }
- tempfile = { workspace = true }
-+toml = { workspace = true }
- tokio = { workspace = true, features = ["net", "test-util", "time"] }
- tokio-tungstenite = { workspace = true }
- tracing = { workspace = true }
 diff --git a/codex-rs/core/tests/common/lib.rs b/codex-rs/core/tests/common/lib.rs
-index 0b05675..58fd9c5 100644
+index aaa7e2df..dc258380 100644
 --- a/codex-rs/core/tests/common/lib.rs
 +++ b/codex-rs/core/tests/common/lib.rs
-@@ -208,6 +208,22 @@ pub async fn load_default_config_for_test_with_cloud_config_bundle(
+@@ -217,6 +217,22 @@ pub async fn load_default_config_for_test_with_cloud_config_bundle(
      codex_home: &TempDir,
      cloud_config_bundle: CloudConfigBundleLoader,
  ) -> Config {
@@ -1967,24 +2156,24 @@ index 0b05675..58fd9c5 100644
 +        )
 +        .expect("write fixture provider");
 +    }
-     ConfigBuilder::default()
+     let mut config = ConfigBuilder::default()
          .loader_overrides(LoaderOverrides::without_managed_config_for_tests())
          .codex_home(codex_home.path().to_path_buf())
 diff --git a/codex-rs/core/tests/common/test_codex_exec.rs b/codex-rs/core/tests/common/test_codex_exec.rs
-index 4020a4d..724e6af 100644
+index fabd3426..566529fe 100644
 --- a/codex-rs/core/tests/common/test_codex_exec.rs
 +++ b/codex-rs/core/tests/common/test_codex_exec.rs
-@@ -15,7 +15,7 @@ impl TestCodexExecBuilder {
-                 .expect("should find binary for codex-exec"),
-         );
+@@ -17,7 +17,7 @@ impl TestCodexExecBuilder {
          cmd.current_dir(self.cwd.path())
+             // A suite can run many CLI processes. Each only needs a small runtime.
+             .env("TOKIO_WORKER_THREADS", "2")
 -            .env("CODEX_HOME", self.home.path())
 +            .env("MESHAGENT_CODEX_HOME", self.home.path())
              .env("CODEX_SQLITE_HOME", self.home.path())
              .env(CODEX_API_KEY_ENV_VAR, "dummy");
          cmd
 diff --git a/codex-rs/core/tests/suite/cli_stream.rs b/codex-rs/core/tests/suite/cli_stream.rs
-index 715da9d..9f8c10c 100644
+index 305fe3e7..3bc70045 100644
 --- a/codex-rs/core/tests/suite/cli_stream.rs
 +++ b/codex-rs/core/tests/suite/cli_stream.rs
 @@ -72,6 +72,7 @@ fn personal_access_token_exec_command(server: &MockServer, home: &TempDir) -> Co
@@ -2004,7 +2193,7 @@ index 715da9d..9f8c10c 100644
          .env(CODEX_ACCESS_TOKEN_ENV_VAR, PERSONAL_ACCESS_TOKEN)
          .env("CODEX_AUTHAPI_BASE_URL", server.uri())
          .env_remove(CODEX_API_KEY_ENV_VAR)
-@@ -231,6 +232,7 @@ async fn responses_mode_stream_cli() {
+@@ -233,6 +234,7 @@ async fn responses_mode_stream_cli() {
      let bin = codex_utils_cargo_bin::cargo_bin("codex").unwrap();
      let mut cmd = Command::new(bin);
      cmd.arg("exec")
@@ -2012,16 +2201,16 @@ index 715da9d..9f8c10c 100644
          .arg("--skip-git-repo-check")
          .arg("-c")
          .arg(&provider_override)
-@@ -239,7 +241,7 @@ async fn responses_mode_stream_cli() {
-         .arg("-C")
-         .arg(&repo_root)
+@@ -240,7 +242,7 @@ async fn responses_mode_stream_cli() {
+         .arg("model_provider=\"mock\"")
+         .current_dir(cwd.path())
          .arg("hello?");
 -    cmd.env("CODEX_HOME", home.path())
 +    cmd.env("MESHAGENT_CODEX_HOME", home.path())
          .env("OPENAI_API_KEY", "dummy");
  
      let output = run_cli_command(&mut cmd).unwrap();
-@@ -273,13 +275,14 @@ async fn responses_mode_stream_cli_supports_openai_base_url_config_override() {
+@@ -274,12 +276,13 @@ async fn responses_mode_stream_cli_supports_openai_base_url_config_override() {
      let bin = codex_utils_cargo_bin::cargo_bin("codex").unwrap();
      let mut cmd = Command::new(bin);
      cmd.arg("exec")
@@ -2029,8 +2218,7 @@ index 715da9d..9f8c10c 100644
          .arg("--skip-git-repo-check")
          .arg("-c")
          .arg(format!("openai_base_url=\"{}/v1\"", server.uri()))
-         .arg("-C")
-         .arg(&repo_root)
+         .current_dir(cwd.path())
          .arg("hello?");
 -    cmd.env("CODEX_HOME", home.path())
 +    cmd.env("MESHAGENT_CODEX_HOME", home.path())
@@ -2045,25 +2233,25 @@ index 715da9d..9f8c10c 100644
          .arg("--skip-git-repo-check")
          .arg("--model")
          .arg("gpt-5.5")
-@@ -337,7 +341,7 @@ async fn exec_cli_applies_model_instructions_file() {
-         .arg("-C")
-         .arg(&repo_root)
+@@ -336,7 +340,7 @@ async fn exec_cli_applies_model_instructions_file() {
+         .arg(format!("model_instructions_file=\"{custom_path_str}\""))
+         .current_dir(cwd.path())
          .arg("hello?\n");
 -    cmd.env("CODEX_HOME", home.path())
 +    cmd.env("MESHAGENT_CODEX_HOME", home.path())
          .env("OPENAI_API_KEY", "dummy");
  
      let output = run_cli_command(&mut cmd).unwrap();
-@@ -409,7 +413,7 @@ async fn exec_cli_profile_applies_model_instructions_file() {
-         .arg("-C")
-         .arg(&repo_root)
+@@ -402,7 +406,7 @@ async fn exec_cli_profile_applies_model_instructions_file() {
+         .arg("model_provider=\"mock\"")
+         .current_dir(cwd.path())
          .arg("hello?\n");
 -    cmd.env("CODEX_HOME", home.path())
 +    cmd.env("MESHAGENT_CODEX_HOME", home.path())
          .env("OPENAI_API_KEY", "dummy");
  
      let output = run_cli_command(&mut cmd).unwrap();
-@@ -444,13 +448,14 @@ async fn responses_api_stream_cli() {
+@@ -432,12 +436,13 @@ async fn responses_api_stream_cli() {
      let bin = codex_utils_cargo_bin::cargo_bin("codex").unwrap();
      let mut cmd = Command::new(bin);
      cmd.arg("exec")
@@ -2071,15 +2259,14 @@ index 715da9d..9f8c10c 100644
          .arg("--skip-git-repo-check")
          .arg("-c")
          .arg(format!("openai_base_url=\"{}/v1\"", server.uri()))
-         .arg("-C")
-         .arg(&repo_root)
+         .current_dir(cwd.path())
          .arg("hello?");
 -    cmd.env("CODEX_HOME", home.path())
 +    cmd.env("MESHAGENT_CODEX_HOME", home.path())
          .env("OPENAI_API_KEY", "dummy");
  
      let output = run_cli_command(&mut cmd).unwrap();
-@@ -485,13 +490,14 @@ async fn integration_creates_and_checks_session_file() -> anyhow::Result<()> {
+@@ -472,12 +477,13 @@ async fn integration_creates_and_checks_session_file() -> anyhow::Result<()> {
      let bin = codex_utils_cargo_bin::cargo_bin("codex").unwrap();
      let mut cmd = Command::new(bin);
      cmd.arg("exec")
@@ -2087,15 +2274,14 @@ index 715da9d..9f8c10c 100644
          .arg("--skip-git-repo-check")
          .arg("-c")
          .arg(format!("openai_base_url=\"{}/v1\"", server.uri()))
-         .arg("-C")
-         .arg(&repo_root)
+         .current_dir(cwd.path())
          .arg(&prompt);
 -    cmd.env("CODEX_HOME", home.path())
 +    cmd.env("MESHAGENT_CODEX_HOME", home.path())
          .env(CODEX_API_KEY_ENV_VAR, "dummy");
  
      let output = run_cli_command(&mut cmd).unwrap();
-@@ -601,6 +607,7 @@ async fn integration_creates_and_checks_session_file() -> anyhow::Result<()> {
+@@ -587,6 +593,7 @@ async fn integration_creates_and_checks_session_file() -> anyhow::Result<()> {
      let bin2 = codex_utils_cargo_bin::cargo_bin("codex").unwrap();
      let mut cmd2 = Command::new(bin2);
      cmd2.arg("exec")
@@ -2103,7 +2289,7 @@ index 715da9d..9f8c10c 100644
          .arg("--skip-git-repo-check")
          .arg("-c")
          .arg(format!("openai_base_url=\"{}/v1\"", server.uri()))
-@@ -609,7 +616,7 @@ async fn integration_creates_and_checks_session_file() -> anyhow::Result<()> {
+@@ -594,7 +601,7 @@ async fn integration_creates_and_checks_session_file() -> anyhow::Result<()> {
          .arg(&prompt2)
          .arg("resume")
          .arg("--last");
@@ -2113,7 +2299,7 @@ index 715da9d..9f8c10c 100644
  
      let output2 = run_cli_command(&mut cmd2).unwrap();
 diff --git a/codex-rs/core/tests/suite/live_cli.rs b/codex-rs/core/tests/suite/live_cli.rs
-index 334ef45..7b6ca9c 100644
+index 334ef456..7b6ca9c3 100644
 --- a/codex-rs/core/tests/suite/live_cli.rs
 +++ b/codex-rs/core/tests/suite/live_cli.rs
 @@ -36,7 +36,7 @@ fn run_live(prompt: &str) -> (assert_cmd::assert::Assert, TempDir) {
@@ -2126,7 +2312,7 @@ index 334ef45..7b6ca9c 100644
      // We want three things at once:
      //   1. live streaming of the child’s stdout/stderr while the test is running
 diff --git a/codex-rs/core/tests/suite/model_overrides.rs b/codex-rs/core/tests/suite/model_overrides.rs
-index f70c0ae..7955fa1 100644
+index f70c0ae1..7955fa1b 100644
 --- a/codex-rs/core/tests/suite/model_overrides.rs
 +++ b/codex-rs/core/tests/suite/model_overrides.rs
 @@ -11,7 +11,7 @@ const CONFIG_TOML: &str = "config.toml";
@@ -2147,24 +2333,11 @@ index f70c0ae..7955fa1 100644
      assert!(
          !config_path.exists(),
          "test setup should start without config"
-diff --git a/codex-rs/core/tests/suite/multi_exec_server_sandbox.rs b/codex-rs/core/tests/suite/multi_exec_server_sandbox.rs
-index 8928df9..1ea27ed 100644
---- a/codex-rs/core/tests/suite/multi_exec_server_sandbox.rs
-+++ b/codex-rs/core/tests/suite/multi_exec_server_sandbox.rs
-@@ -55,7 +55,7 @@ impl ExecServerProcess {
-         let codex_home = TempDir::new()?;
-         let mut child = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
-             .args(["exec-server", "--listen", "ws://127.0.0.1:0"])
--            .env("CODEX_HOME", codex_home.path())
-+            .env("MESHAGENT_CODEX_HOME", codex_home.path())
-             .stdin(Stdio::null())
-             .stdout(Stdio::piped())
-             .stderr(Stdio::inherit())
 diff --git a/codex-rs/core/tests/suite/prompt_debug_tests.rs b/codex-rs/core/tests/suite/prompt_debug_tests.rs
-index 6248dfa..4497fd8 100644
+index 37fb4d2a..a3b01824 100644
 --- a/codex-rs/core/tests/suite/prompt_debug_tests.rs
 +++ b/codex-rs/core/tests/suite/prompt_debug_tests.rs
-@@ -25,6 +25,7 @@ async fn build_prompt_input_includes_context_and_user_message() -> Result<()> {
+@@ -56,6 +56,7 @@ async fn build_prompt_input_includes_context_and_user_message() -> Result<()> {
          .codex_home(codex_home.path().to_path_buf())
          .harness_overrides(ConfigOverrides {
              cwd: Some(cwd.path().to_path_buf()),
@@ -2173,10 +2346,10 @@ index 6248dfa..4497fd8 100644
              ..ConfigOverrides::default()
          })
 diff --git a/codex-rs/core/tests/suite/rmcp_client.rs b/codex-rs/core/tests/suite/rmcp_client.rs
-index 54d31be..62eb790 100644
+index 07fe6e2a..3d1efded 100644
 --- a/codex-rs/core/tests/suite/rmcp_client.rs
 +++ b/codex-rs/core/tests/suite/rmcp_client.rs
-@@ -4227,7 +4227,7 @@ async fn streamable_http_with_oauth_round_trip_impl() -> anyhow::Result<()> {
+@@ -4666,7 +4666,7 @@ async fn streamable_http_with_oauth_round_trip_impl() -> anyhow::Result<()> {
      // Phase 3: seed an isolated CODEX_HOME with fallback OAuth tokens for this
      // server so the test does not share credentials with other suite cases.
      let temp_home = Arc::new(tempdir()?);
@@ -2185,11 +2358,11 @@ index 54d31be..62eb790 100644
      let unset_authorization_env_var = format!(
          "CODEX_TEST_UNSET_MCP_OAUTH_AUTHORIZATION_{}",
          std::process::id()
-diff --git a/codex-rs/core/tests/suite/windows_sandbox.rs b/codex-rs/core/tests/suite/windows_sandbox.rs
-index b9d7b08..7dfe8e2 100644
---- a/codex-rs/core/tests/suite/windows_sandbox.rs
-+++ b/codex-rs/core/tests/suite/windows_sandbox.rs
-@@ -246,7 +246,7 @@ fn windows_sandbox_cli_preserves_managed_deny_reads_across_launches() -> anyhow:
+diff --git a/codex-rs/core/tests/windows_sandbox.rs b/codex-rs/core/tests/windows_sandbox.rs
+index 4b4337b0..4bb28f51 100644
+--- a/codex-rs/core/tests/windows_sandbox.rs
++++ b/codex-rs/core/tests/windows_sandbox.rs
+@@ -277,7 +277,7 @@ fn windows_sandbox_cli_preserves_managed_deny_reads_across_launches() -> anyhow:
      for launch in 1..=2 {
          let output = Command::new(&codex)
              .current_dir(&work)
@@ -2198,7 +2371,7 @@ index b9d7b08..7dfe8e2 100644
              .env("CODEX_WINDOWS_ALLOWED_TEXT", &allowed_text)
              .env("CODEX_WINDOWS_DENIED_TEXT", &denied_text)
              .env("CODEX_WINDOWS_ALLOWED_MODULE", &allowed_module)
-@@ -306,7 +306,7 @@ async fn windows_elevated_setup_rejects_default_root_deny() -> anyhow::Result<()
+@@ -337,7 +337,7 @@ async fn windows_elevated_setup_rejects_default_root_deny() -> anyhow::Result<()
  async fn windows_restricted_token_rejects_exact_and_glob_deny_read_policy() -> anyhow::Result<()> {
      let codex_home =
          codex_home_for_windows_sandbox_test("windows-restricted-token-deny-read-codex-home")?;
@@ -2207,8 +2380,8 @@ index b9d7b08..7dfe8e2 100644
      let workspace = TempDir::new()?;
      let cwd = dunce::canonicalize(workspace.path())?.abs();
      let secret = cwd.join("secret.env");
-@@ -393,7 +393,7 @@ async fn windows_restricted_token_rejects_exact_and_glob_deny_read_policy() -> a
- async fn windows_elevated_does_not_create_missing_workspace_metadata() -> anyhow::Result<()> {
+@@ -606,7 +606,7 @@ async fn windows_elevated_does_not_create_missing_workspace_metadata() -> anyhow
+     let _account_guard = WindowsSandboxAccountTestGuard::acquire()?;
      let codex_home =
          codex_home_for_windows_sandbox_test("windows-elevated-missing-metadata-codex-home")?;
 -    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
@@ -2216,17 +2389,17 @@ index b9d7b08..7dfe8e2 100644
      stage_windows_sandbox_helpers()?;
      let workspace = TempDir::new()?;
      let cwd = dunce::canonicalize(workspace.path())?.abs();
-@@ -517,7 +517,7 @@ $rules = foreach ($name in @('codex_sandbox_offline_block_inbound', 'codex_sandb
- #[serial(codex_home)]
+@@ -731,7 +731,7 @@ $rules = foreach ($name in @('codex_sandbox_offline_block_inbound', 'codex_sandb
  async fn windows_elevated_enforces_deny_read_and_protects_setup_marker() -> anyhow::Result<()> {
+     let _account_guard = WindowsSandboxAccountTestGuard::acquire()?;
      let codex_home = codex_home_for_windows_sandbox_test("windows-elevated-deny-read-codex-home")?;
 -    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
 +    let _codex_home_guard = EnvVarGuard::set("MESHAGENT_CODEX_HOME", codex_home.path().as_os_str());
      stage_windows_sandbox_helpers()?;
      let workspace = TempDir::new()?;
      let cwd = dunce::canonicalize(workspace.path())?.abs();
-@@ -658,7 +658,7 @@ async fn windows_elevated_enforces_deny_read_and_protects_setup_marker() -> anyh
- async fn windows_elevated_unified_exec_enforces_large_recursive_deny_reads() -> anyhow::Result<()> {
+@@ -1001,7 +1001,7 @@ async fn windows_elevated_unified_exec_enforces_large_recursive_deny_reads() ->
+     let _account_guard = WindowsSandboxAccountTestGuard::acquire()?;
      let codex_home =
          codex_home_for_windows_sandbox_test("windows-elevated-tool-runtime-deny-read-codex-home")?;
 -    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
@@ -2236,7 +2409,7 @@ index b9d7b08..7dfe8e2 100644
      let configured_codex_home = dunce::canonicalize(codex_home.path())?.abs();
 diff --git a/codex-rs/login/MESHAGENT_AUTH_SPEC.md b/codex-rs/login/MESHAGENT_AUTH_SPEC.md
 new file mode 100644
-index 0000000..17167d7
+index 00000000..17167d78
 --- /dev/null
 +++ b/codex-rs/login/MESHAGENT_AUTH_SPEC.md
 @@ -0,0 +1,121 @@
@@ -2362,10 +2535,10 @@ index 0000000..17167d7
 +request headers, unauthorized retry, and TUI onboarding behavior. Network tests
 +use local mock servers only.
 diff --git a/codex-rs/login/src/auth/default_client_tests.rs b/codex-rs/login/src/auth/default_client_tests.rs
-index 92d9bf2..389446a 100644
+index 5adbe75f..d7b9dbe3 100644
 --- a/codex-rs/login/src/auth/default_client_tests.rs
 +++ b/codex-rs/login/src/auth/default_client_tests.rs
-@@ -354,7 +354,7 @@ fn test_macos() {
+@@ -350,7 +350,7 @@ fn test_macos() {
      let user_agent = get_codex_user_agent();
      let originator = regex_lite::escape(originator().value.as_str());
      let re = Regex::new(&format!(
@@ -2375,14 +2548,14 @@ index 92d9bf2..389446a 100644
      .unwrap();
      assert!(re.is_match(&user_agent));
 diff --git a/codex-rs/login/src/auth/manager.rs b/codex-rs/login/src/auth/manager.rs
-index 14cfee9..3397a77 100644
+index d2b789c2..e5c2f40b 100644
 --- a/codex-rs/login/src/auth/manager.rs
 +++ b/codex-rs/login/src/auth/manager.rs
-@@ -2327,6 +2327,16 @@ impl AuthManager {
-     }
- 
-     pub fn external_bearer_only(config: ModelProviderAuthInfo) -> Arc<Self> {
-+        Self::external_auth_only(Arc::new(BearerTokenRefresher::new(config)))
+@@ -2612,6 +2612,16 @@ impl AuthManager {
+         config: ModelProviderAuthInfo,
+         env: HashMap<String, OsString>,
+     ) -> Arc<Self> {
++        Self::external_auth_only(Arc::new(BearerTokenRefresher::new(config, env)))
 +    }
 +
 +    pub fn meshagent_only() -> std::io::Result<Arc<Self>> {
@@ -2395,21 +2568,17 @@ index 14cfee9..3397a77 100644
          let (auth_change_tx, _auth_change_rx) = watch::channel(0);
          Arc::new(Self {
              codex_home: PathBuf::from("non-existent"),
-@@ -2348,10 +2358,9 @@ impl AuthManager {
-             refresh_lock: Semaphore::new(/*permits*/ 1),
+@@ -2634,7 +2644,7 @@ impl AuthManager {
+             unsettled_chatgpt_refresh: Mutex::new(None),
              agent_identity_lock: Semaphore::new(/*permits*/ 1),
              agent_identity_bootstrap_cooldown: Mutex::default(),
--            external_auth: RwLock::new(Some(Arc::new(BearerTokenRefresher::new(config)))),
+-            external_auth: RwLock::new(Some(Arc::new(BearerTokenRefresher::new(config, env)))),
 +            external_auth: RwLock::new(Some(external_auth)),
              workload_identity_selected: false,
--            // External bearer auth refreshes by running the provider's command and never makes
--            // auth-owned HTTP requests, so this route is intentionally inert.
-+            // External auth owns its refresh transport, so this manager-level route is inert.
-             auth_route_config: AuthRouteConfig::from_http_client_factory(HttpClientFactory::new(
-                 OutboundProxyPolicy::ReqwestDefault,
-             )),
+             allowed_auth_modes: RwLock::new(None),
+             owns_network_policy: false,
 diff --git a/codex-rs/login/src/lib.rs b/codex-rs/login/src/lib.rs
-index abbbf1d..c049881 100644
+index 4c8b2720..6d7aff99 100644
 --- a/codex-rs/login/src/lib.rs
 +++ b/codex-rs/login/src/lib.rs
 @@ -1,5 +1,6 @@
@@ -2421,7 +2590,7 @@ index abbbf1d..c049881 100644
  pub use auth::WorkspaceRouting;
 diff --git a/codex-rs/login/src/meshagent/meshagent_tests.rs b/codex-rs/login/src/meshagent/meshagent_tests.rs
 new file mode 100644
-index 0000000..8da3d1f
+index 00000000..8da3d1f3
 --- /dev/null
 +++ b/codex-rs/login/src/meshagent/meshagent_tests.rs
 @@ -0,0 +1,321 @@
@@ -2748,7 +2917,7 @@ index 0000000..8da3d1f
 +}
 diff --git a/codex-rs/login/src/meshagent/mod.rs b/codex-rs/login/src/meshagent/mod.rs
 new file mode 100644
-index 0000000..530186e
+index 00000000..530186e4
 --- /dev/null
 +++ b/codex-rs/login/src/meshagent/mod.rs
 @@ -0,0 +1,184 @@
@@ -2938,7 +3107,7 @@ index 0000000..530186e
 +mod tests;
 diff --git a/codex-rs/login/src/meshagent/oauth.rs b/codex-rs/login/src/meshagent/oauth.rs
 new file mode 100644
-index 0000000..36c9d04
+index 00000000..36c9d044
 --- /dev/null
 +++ b/codex-rs/login/src/meshagent/oauth.rs
 @@ -0,0 +1,454 @@
@@ -3398,7 +3567,7 @@ index 0000000..36c9d04
 +}
 diff --git a/codex-rs/login/src/meshagent/storage.rs b/codex-rs/login/src/meshagent/storage.rs
 new file mode 100644
-index 0000000..0b2ef91
+index 00000000..0b2ef918
 --- /dev/null
 +++ b/codex-rs/login/src/meshagent/storage.rs
 @@ -0,0 +1,424 @@
@@ -3827,20 +3996,20 @@ index 0000000..0b2ef91
 +    "Bearer".to_string()
 +}
 diff --git a/codex-rs/model-provider-info/src/lib.rs b/codex-rs/model-provider-info/src/lib.rs
-index 5d5b1f9..3d473dd 100644
+index 110c42ab..34a263f5 100644
 --- a/codex-rs/model-provider-info/src/lib.rs
 +++ b/codex-rs/model-provider-info/src/lib.rs
-@@ -75,6 +75,9 @@ const OPENAI_PROVIDER_NAME: &str = "OpenAI";
+@@ -86,6 +86,9 @@ pub const OPENAI_PROVIDER_NAME: &str = "OpenAI";
  const OPENAI_ACTOR_AUTHORIZATION_HEADER: &str = "x-openai-actor-authorization";
  pub const OPENAI_PROVIDER_ID: &str = "openai";
  pub const CHATGPT_CODEX_BASE_URL: &str = "https://chatgpt.com/backend-api/codex";
 +const MESHAGENT_PROVIDER_NAME: &str = "MeshAgent";
 +pub const MESHAGENT_PROVIDER_ID: &str = "meshagent";
 +pub const MESHAGENT_DEFAULT_BASE_URL: &str = "https://api.meshagent.com/openai/v1";
- const AMAZON_BEDROCK_PROVIDER_NAME: &str = "Amazon Bedrock";
+ pub const AMAZON_BEDROCK_PROVIDER_NAME: &str = "Amazon Bedrock";
  pub const AMAZON_BEDROCK_PROVIDER_ID: &str = "amazon-bedrock";
- const AMAZON_BEDROCK_RUNTIME_PROVIDER_NAME: &str = "Amazon Bedrock Runtime";
-@@ -558,6 +561,32 @@ other non-default provider fields are not supported"
+ pub const AMAZON_BEDROCK_RUNTIME_PROVIDER_NAME: &str = "Amazon Bedrock Runtime";
+@@ -636,6 +639,32 @@ other non-default provider fields are not supported"
          }
      }
  
@@ -3866,14 +4035,14 @@ index 5d5b1f9..3d473dd 100644
 +            requires_openai_auth: false,
 +            supports_websockets: false,
 +            supports_standalone_web_search: true,
-+            include_internal_metadata: false,
++            ..Default::default()
 +        }
 +    }
 +
      pub fn create_amazon_bedrock_provider(
          aws: Option<ModelProviderAwsAuthInfo>,
      ) -> ModelProviderInfo {
-@@ -609,6 +638,10 @@ other non-default provider fields are not supported"
+@@ -732,6 +761,10 @@ other non-default provider fields are not supported"
          self.name == OPENAI_PROVIDER_NAME
      }
  
@@ -3884,7 +4053,7 @@ index 5d5b1f9..3d473dd 100644
      pub fn supports_codex_backend_routes(&self) -> bool {
          self.is_openai()
              && self.base_url.as_deref().is_none_or(|base_url| {
-@@ -654,6 +687,7 @@ pub fn built_in_model_providers(
+@@ -792,6 +825,7 @@ pub fn built_in_model_providers(
  ) -> HashMap<String, ModelProviderInfo> {
      use ModelProviderInfo as P;
      let openai_provider = P::create_openai_provider(openai_base_url);
@@ -3892,19 +4061,19 @@ index 5d5b1f9..3d473dd 100644
      let amazon_bedrock_provider = P::create_amazon_bedrock_provider(/*aws*/ None);
      let amazon_bedrock_runtime_provider =
          P::create_amazon_bedrock_runtime_provider(/*aws*/ None);
-@@ -664,6 +698,7 @@ pub fn built_in_model_providers(
-     // `model_providers` in config.toml to add their own providers.
+@@ -801,6 +835,7 @@ pub fn built_in_model_providers(
+     // Other compatible providers can be added through `model_providers` in config.toml.
      [
          (OPENAI_PROVIDER_ID, openai_provider),
 +        (MESHAGENT_PROVIDER_ID, meshagent_provider),
          (AMAZON_BEDROCK_PROVIDER_ID, amazon_bedrock_provider),
+         (GCP_PROVIDER_ID, gcp_provider),
          (
-             AMAZON_BEDROCK_RUNTIME_PROVIDER_ID,
 diff --git a/codex-rs/model-provider/src/auth.rs b/codex-rs/model-provider/src/auth.rs
-index f4d2764..2f8075a 100644
+index f9745715..0adcbfca 100644
 --- a/codex-rs/model-provider/src/auth.rs
 +++ b/codex-rs/model-provider/src/auth.rs
-@@ -188,6 +188,9 @@ pub(crate) fn auth_manager_for_provider(
+@@ -327,6 +327,9 @@ pub(crate) fn auth_manager_for_provider(
      auth_manager: Option<Arc<AuthManager>>,
      provider: &ModelProviderInfo,
  ) -> Option<Arc<AuthManager>> {
@@ -3912,9 +4081,9 @@ index f4d2764..2f8075a 100644
 +        return AuthManager::meshagent_only().ok();
 +    }
      match provider.auth.clone() {
-         Some(config) => Some(AuthManager::external_bearer_only(config)),
-         None => auth_manager,
-@@ -202,7 +205,7 @@ pub(crate) fn resolve_provider_auth(
+         Some(config) => {
+             if provider.is_gcp() {
+@@ -358,7 +361,7 @@ pub(crate) fn resolve_provider_auth(
          return Ok(Arc::new(auth));
      }
  
@@ -3924,18 +4093,27 @@ index f4d2764..2f8075a 100644
      }
  
 diff --git a/codex-rs/model-provider/src/models_endpoint.rs b/codex-rs/model-provider/src/models_endpoint.rs
-index 6986451..6625ae9 100644
+index dcc01959..98ad21d6 100644
 --- a/codex-rs/model-provider/src/models_endpoint.rs
 +++ b/codex-rs/model-provider/src/models_endpoint.rs
-@@ -40,6 +40,7 @@ use crate::auth::ResolvedProviderAuth;
- use crate::auth::agent_identity_telemetry;
- use crate::auth::resolve_provider_auth;
+@@ -46,6 +46,7 @@ use crate::auth::agent_identity_telemetry;
+ use crate::auth::uses_fedramp_api_key;
  use crate::combined_auth::compose_auth;
+ use crate::provider::resolve_api_provider;
 +use crate::provider::runtime_provider_info;
+ use crate::request_setup::resolve_request_auth;
  
  const MODELS_REFRESH_TIMEOUT: Duration = Duration::from_secs(5);
- const MODELS_ENDPOINT: &str = "/models";
-@@ -107,9 +108,10 @@ impl OpenAiModelsEndpoint {
+@@ -105,7 +106,7 @@ fn supports_gateway_catalog(info: &ModelProviderInfo) -> bool {
+ }
+ 
+ fn is_provider_catalog(info: &ModelProviderInfo) -> bool {
+-    info.model_catalog_url.is_some() || supports_gateway_catalog(info)
++    info.is_meshagent() || info.model_catalog_url.is_some() || supports_gateway_catalog(info)
+ }
+ 
+ /// Provider-owned OpenAI-compatible `/models` endpoint.
+@@ -223,9 +224,10 @@ impl OpenAiModelsEndpoint {
              "codex.remote_models.fetch_update.duration_ms",
              &[("auth_mode", metric_auth_mode)],
          );
@@ -3943,21 +4121,12 @@ index 6986451..6625ae9 100644
 +        let provider_info = runtime_provider_info(self.provider_info.clone())?;
 +        let identity = crate::models_identity::identity(&provider_info, auth.as_ref())?;
          let auth_mode = auth.as_ref().map(CodexAuth::auth_mode);
--        let mut api_provider = self.provider_info.to_api_provider(auth_mode)?;
-+        let mut api_provider = provider_info.to_api_provider(auth_mode)?;
+-        let mut api_provider = resolve_api_provider(&self.provider_info, auth.as_ref())?;
++        let mut api_provider = resolve_api_provider(&provider_info, auth.as_ref())?;
          if (auth.as_ref().is_some_and(CodexAuth::is_api_key_auth) || self.has_provider_api_key())
              && self.supports_api_key_models()
              && self.provider_info.base_url.is_none()
-@@ -121,7 +123,7 @@ impl OpenAiModelsEndpoint {
-         let resolved = compose_auth(
-             &self.provider_info,
-             self.gateway_auth_manager.as_ref(),
--            ResolvedProviderAuth::new(resolve_provider_auth(auth.as_ref(), &self.provider_info)?),
-+            ResolvedProviderAuth::new(resolve_provider_auth(auth.as_ref(), &provider_info)?),
-         )
-         .await?;
-         let api_auth = resolved.auth;
-@@ -225,13 +227,18 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
+@@ -381,7 +383,8 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
              .auth_manager
              .as_ref()
              .and_then(|manager| manager.auth_cached());
@@ -3966,7 +4135,8 @@ index 6986451..6625ae9 100644
 +        crate::models_identity::identity(&provider_info, auth.as_ref()).ok()
      }
  
-     fn has_command_auth(&self) -> bool {
+     fn auth_requires_resolution(&self) -> bool {
+@@ -396,6 +399,10 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
          self.provider_info.has_command_auth()
      }
  
@@ -3978,29 +4148,30 @@ index 6986451..6625ae9 100644
          Box::pin(OpenAiModelsEndpoint::uses_codex_backend(self))
      }
 diff --git a/codex-rs/model-provider/src/provider.rs b/codex-rs/model-provider/src/provider.rs
-index 7d99c55..9d762c6 100644
+index 7aa9cd53..ddf5b01b 100644
 --- a/codex-rs/model-provider/src/provider.rs
 +++ b/codex-rs/model-provider/src/provider.rs
-@@ -14,6 +14,7 @@ use codex_login::CodexAuth;
- use codex_login::GatewayAuthManager;
+@@ -16,6 +16,7 @@ use codex_login::AuthManagerInitializationError;
+ use codex_login::CodexAuth;
  use codex_login::WorkspaceRoutingRequest;
  use codex_login::default_client::ClientRedirectPolicy;
 +use codex_login::meshagent::MeshAgentAuth;
  use codex_model_provider_info::ModelProviderInfo;
  use codex_models_manager::cache::ModelsCache;
- use codex_models_manager::manager::OpenAiModelsManager;
-@@ -446,11 +447,59 @@ impl ConfiguredModelProvider {
-                 OpenAiModelsManager::new_with_cache(cache, endpoint, auth_manager)
-             }
-         };
--        match &self.info.model_catalog_url {
--            Some(_) => Arc::new(manager.with_provider_catalog()),
--            None => Arc::new(manager),
-+        if self.info.model_catalog_url.is_some() || self.info.is_meshagent() {
-+            Arc::new(manager.with_provider_catalog())
-+        } else {
-+            Arc::new(manager)
-         }
+ use codex_models_manager::manager::ModelCatalogSettings;
+@@ -504,6 +505,9 @@ impl ConfiguredModelProvider {
+         });
+         let auth_manager = auth_manager_for_provider(auth_manager, &info);
+         let runtime_for_destination = |destination: Option<&str>| {
++            if info.is_meshagent() {
++                return None;
++            }
+             runtime_auth.clone().filter(|_| {
+                 destination.is_none_or(|destination| {
+                     match codex_http_client::classify_openai_api_url(destination) {
+@@ -559,6 +563,53 @@ impl ConfiguredModelProvider {
+         .await?;
+         self.compose_auth(resolved).await
      }
 +
 +    fn runtime_info(&self) -> codex_protocol::error::Result<ModelProviderInfo> {
@@ -4052,17 +4223,24 @@ index 7d99c55..9d762c6 100644
  }
  
  impl ModelProvider for ConfiguredModelProvider {
-@@ -594,6 +643,22 @@ impl ModelProvider for ConfiguredModelProvider {
+@@ -654,7 +705,8 @@ impl ModelProvider for ConfiguredModelProvider {
+     {
+         Box::pin(async move {
+             let resolved = self.resolve_auth(scope).await?;
+-            let provider = self.api_provider_for_auth(resolved.credential.as_ref())?;
++            let provider =
++                resolve_api_provider(&self.runtime_info()?, resolved.credential.as_ref())?;
+             Ok((provider, resolved))
+         })
+     }
+@@ -728,6 +780,19 @@ impl ModelProvider for ConfiguredModelProvider {
          })
      }
  
 +    fn api_provider(&self) -> ModelProviderFuture<'_, codex_protocol::error::Result<Provider>> {
 +        Box::pin(async move {
 +            let auth = self.auth().await;
-+            let provider = self
-+                .runtime_info()?
-+                .to_api_provider(auth.as_ref().map(CodexAuth::auth_mode))?;
-+            Ok(provider)
++            resolve_api_provider(&self.runtime_info()?, auth.as_ref())
 +        })
 +    }
 +
@@ -4075,35 +4253,52 @@ index 7d99c55..9d762c6 100644
      fn models_manager(
          &self,
          codex_home: PathBuf,
-@@ -1441,4 +1506,23 @@ printf '%s\n' '{"AccessKeyId":"exported","SecretAccessKey":"secret"}'
-             }
+@@ -761,9 +826,10 @@ impl ModelProvider for ConfiguredModelProvider {
+         );
+         let auth_manager = self.auth_manager.clone();
+         let manager = OpenAiModelsManager::with_settings(settings, endpoint, auth_manager);
+-        match &self.info.model_catalog_url {
+-            Some(_) => Arc::new(manager.with_provider_catalog()),
+-            None => Arc::new(manager),
++        if self.info.model_catalog_url.is_some() || self.info.is_meshagent() {
++            Arc::new(manager.with_provider_catalog())
++        } else {
++            Arc::new(manager)
          }
      }
-+
-+    #[test]
-+    fn meshagent_routing_sets_api_url_and_project_header() {
-+        let info = meshagent_routing_info(
-+            ModelProviderInfo::create_meshagent_provider(),
-+            "https://tenant.example.test",
-+            "project-123",
-+        );
-+        let provider = info.to_api_provider(None).expect("API provider");
-+
-+        assert_eq!(provider.base_url, "https://tenant.example.test/openai/v1");
-+        assert_eq!(
-+            provider
-+                .headers
-+                .get("Meshagent-Project-Id")
-+                .and_then(|value| value.to_str().ok()),
-+            Some("project-123")
-+        );
-+    }
+ 
+diff --git a/codex-rs/model-provider/src/provider_tests.rs b/codex-rs/model-provider/src/provider_tests.rs
+index bf58a11e..5ec36e84 100644
+--- a/codex-rs/model-provider/src/provider_tests.rs
++++ b/codex-rs/model-provider/src/provider_tests.rs
+@@ -949,3 +949,22 @@ async fn configured_provider_models_manager_uses_provider_bearer_token() {
+         }
+     }
  }
++
++#[test]
++fn meshagent_routing_sets_api_url_and_project_header() {
++    let info = meshagent_routing_info(
++        ModelProviderInfo::create_meshagent_provider(),
++        "https://tenant.example.test",
++        "project-123",
++    );
++    let provider = info.to_api_provider(None).expect("API provider");
++
++    assert_eq!(provider.base_url, "https://tenant.example.test/openai/v1");
++    assert_eq!(
++        provider
++            .headers
++            .get("Meshagent-Project-Id")
++            .and_then(|value| value.to_str().ok()),
++        Some("project-123")
++    );
++}
 diff --git a/codex-rs/models-manager/src/manager.rs b/codex-rs/models-manager/src/manager.rs
-index af73444..d8be9a3 100644
+index 9881d5cc..d2290d59 100644
 --- a/codex-rs/models-manager/src/manager.rs
 +++ b/codex-rs/models-manager/src/manager.rs
-@@ -49,6 +49,11 @@ pub trait ModelsEndpointClient: fmt::Debug + Send + Sync {
+@@ -80,6 +80,11 @@ pub trait ModelsEndpointClient: fmt::Debug + Send + Sync {
      /// Returns whether this provider can authenticate command-scoped requests.
      fn has_command_auth(&self) -> bool;
  
@@ -4115,8 +4310,8 @@ index af73444..d8be9a3 100644
      /// Returns whether the currently resolved auth can use Codex backend-only models.
      fn uses_codex_backend(&self) -> ModelsEndpointFuture<'_, bool>;
  
-@@ -666,6 +671,7 @@ impl OpenAiModelsManager {
-         self.endpoint_client.uses_codex_backend().await
+@@ -1072,6 +1077,7 @@ impl OpenAiModelsManager {
+             || self.endpoint_client.uses_codex_backend().await
              || self.endpoint_client.has_command_auth()
              || self.supports_api_key_discovery()
 +            || self.endpoint_client.has_provider_remote_catalog()
@@ -4124,10 +4319,10 @@ index af73444..d8be9a3 100644
  
      /// Publish only while the request identity still matches, including after async storage.
 diff --git a/codex-rs/rmcp-client/src/enterprise_oauth_login_tests.rs b/codex-rs/rmcp-client/src/enterprise_oauth_login_tests.rs
-index b651d76..85095d8 100644
+index 7c528f61..88edb83c 100644
 --- a/codex-rs/rmcp-client/src/enterprise_oauth_login_tests.rs
 +++ b/codex-rs/rmcp-client/src/enterprise_oauth_login_tests.rs
-@@ -46,7 +46,7 @@ async fn isolated_process(test_name: &str) -> Result<bool> {
+@@ -48,7 +48,7 @@ async fn isolated_process(test_name: &str) -> Result<bool> {
      let output = tokio::process::Command::new(std::env::current_exe()?)
          .args(["--exact", test_name, "--nocapture"])
          .env(CHILD, "1")
@@ -4136,7 +4331,7 @@ index b651d76..85095d8 100644
          .current_dir(home.path())
          .output()
          .await?;
-@@ -412,7 +412,7 @@ async fn enterprise_public_api_storage_and_privacy() -> Result<()> {
+@@ -632,7 +632,7 @@ async fn enterprise_public_api_storage_and_privacy() -> Result<()> {
          assert!(!format!("{error} {error:?} {error:#}").contains(SECRET));
      }
      keyring.fail.store(false, Ordering::SeqCst);
@@ -4146,10 +4341,10 @@ index b651d76..85095d8 100644
          !home.join(".credentials.json").exists(),
          "enterprise storage never falls back to plaintext"
 diff --git a/codex-rs/rmcp-client/src/enterprise_oauth_logout_tests.rs b/codex-rs/rmcp-client/src/enterprise_oauth_logout_tests.rs
-index 974ba72..c1ba5e8 100644
+index 4f88d270..15907b41 100644
 --- a/codex-rs/rmcp-client/src/enterprise_oauth_logout_tests.rs
 +++ b/codex-rs/rmcp-client/src/enterprise_oauth_logout_tests.rs
-@@ -18,7 +18,7 @@ async fn logout_invalidates_pending_login_across_processes() -> Result<()> {
+@@ -96,7 +96,7 @@ async fn logout_invalidates_pending_login_across_processes() -> Result<()> {
      if isolated_process(TEST).await? {
          return Ok(());
      }
@@ -4159,10 +4354,10 @@ index 974ba72..c1ba5e8 100644
      fs::create_dir_all(&keyring.0)?;
      keyring::set_default_credential_builder(Box::new(keyring));
 diff --git a/codex-rs/rmcp-client/src/oauth/test_support.rs b/codex-rs/rmcp-client/src/oauth/test_support.rs
-index 208d11b..51fc977 100644
+index 3e1b481e..483fd952 100644
 --- a/codex-rs/rmcp-client/src/oauth/test_support.rs
 +++ b/codex-rs/rmcp-client/src/oauth/test_support.rs
-@@ -47,7 +47,7 @@ impl TempCodexHome {
+@@ -57,7 +57,7 @@ impl TempCodexHome {
              .unwrap_or_else(PoisonError::into_inner);
          let dir = tempdir().expect("create CODEX_HOME temp dir");
          unsafe {
@@ -4171,7 +4366,7 @@ index 208d11b..51fc977 100644
          }
          Self {
              _guard: guard,
-@@ -63,7 +63,7 @@ impl TempCodexHome {
+@@ -73,7 +73,7 @@ impl TempCodexHome {
  impl Drop for TempCodexHome {
      fn drop(&mut self) {
          unsafe {
@@ -4181,10 +4376,10 @@ index 208d11b..51fc977 100644
      }
  }
 diff --git a/codex-rs/rmcp-client/src/oauth/tests/store_lock_tests.rs b/codex-rs/rmcp-client/src/oauth/tests/store_lock_tests.rs
-index b8428f5..4bab013 100644
+index fb79b22e..f726b315 100644
 --- a/codex-rs/rmcp-client/src/oauth/tests/store_lock_tests.rs
 +++ b/codex-rs/rmcp-client/src/oauth/tests/store_lock_tests.rs
-@@ -195,7 +195,7 @@ fn store_lock_is_released_when_holder_process_exits() -> Result<()> {
+@@ -205,7 +205,7 @@ fn store_lock_is_released_when_holder_process_exits() -> Result<()> {
          .arg("--exact")
          .arg(LOCK_HOLDER_CHILD_TEST)
          .arg("--ignored")
@@ -4194,7 +4389,7 @@ index b8428f5..4bab013 100644
          .spawn()
          .context("spawn OAuth store lock holder test process")?;
 diff --git a/codex-rs/rmcp-client/tests/streamable_http_oauth_startup.rs b/codex-rs/rmcp-client/tests/streamable_http_oauth_startup.rs
-index 57604d3..8a84dfc 100644
+index 37cad2ca..0a24447c 100644
 --- a/codex-rs/rmcp-client/tests/streamable_http_oauth_startup.rs
 +++ b/codex-rs/rmcp-client/tests/streamable_http_oauth_startup.rs
 @@ -161,7 +161,7 @@ async fn tool_call_preserves_challenge_only_after_silent_refresh_fails() -> anyh
@@ -4224,7 +4419,7 @@ index 57604d3..8a84dfc 100644
          .env(CHILD_SERVER_URL_ENV, server_url)
          .env(CHILD_STORED_ISSUER_ENV, authorization_server_issuer)
          .env(CHILD_RESOURCE_API_KEY_ENV, RESOURCE_API_KEY)
-@@ -749,7 +749,7 @@ async fn run_issuer_startup_child(
+@@ -752,7 +752,7 @@ async fn run_issuer_startup_child(
              "--ignored",
              "--nocapture",
          ])
@@ -4233,7 +4428,7 @@ index 57604d3..8a84dfc 100644
          .env(CHILD_SERVER_URL_ENV, server_url)
          .env(CHILD_STORED_ISSUER_ENV, stored_issuer)
          .env(CHILD_ACCESS_TOKEN_EXPIRY_ENV, access_token_expiry)
-@@ -874,7 +874,7 @@ async fn reports_auth_status_for_persisted_credentials() -> anyhow::Result<()> {
+@@ -877,7 +877,7 @@ async fn reports_auth_status_for_persisted_credentials() -> anyhow::Result<()> {
              "--ignored",
              "--nocapture",
          ])
@@ -4242,7 +4437,7 @@ index 57604d3..8a84dfc 100644
          .status()
          .await?;
  
-@@ -906,7 +906,7 @@ async fn identifies_expired_unrefreshable_token_startup_error() -> anyhow::Resul
+@@ -909,7 +909,7 @@ async fn identifies_expired_unrefreshable_token_startup_error() -> anyhow::Resul
              "--ignored",
              "--nocapture",
          ])
@@ -4252,7 +4447,7 @@ index 57604d3..8a84dfc 100644
          .status()
          .await?;
 diff --git a/codex-rs/rmcp-client/tests/streamable_http_oauth_store_pinning.rs b/codex-rs/rmcp-client/tests/streamable_http_oauth_store_pinning.rs
-index abbd237..0d14e11 100644
+index abbd2376..0d14e118 100644
 --- a/codex-rs/rmcp-client/tests/streamable_http_oauth_store_pinning.rs
 +++ b/codex-rs/rmcp-client/tests/streamable_http_oauth_store_pinning.rs
 @@ -241,7 +241,7 @@ async fn auto_store_remains_pinned_across_session_recovery() -> anyhow::Result<(
@@ -4265,7 +4460,7 @@ index abbd237..0d14e11 100644
          .status()
          .await?;
 diff --git a/codex-rs/rmcp-client/tests/streamable_http_oauth_tool_call.rs b/codex-rs/rmcp-client/tests/streamable_http_oauth_tool_call.rs
-index c620410..f7f3d32 100644
+index 2db981f9..4f4145ef 100644
 --- a/codex-rs/rmcp-client/tests/streamable_http_oauth_tool_call.rs
 +++ b/codex-rs/rmcp-client/tests/streamable_http_oauth_tool_call.rs
 @@ -72,7 +72,7 @@ async fn run_scenarios(scenarios: &[&str]) -> anyhow::Result<()> {
@@ -4278,7 +4473,7 @@ index c620410..f7f3d32 100644
              .output()
              .await?;
 diff --git a/codex-rs/rmcp-client/tests/streamable_http_test_support.rs b/codex-rs/rmcp-client/tests/streamable_http_test_support.rs
-index e7d6e2c..392c1c3 100644
+index 2d314436..70cf76a0 100644
 --- a/codex-rs/rmcp-client/tests/streamable_http_test_support.rs
 +++ b/codex-rs/rmcp-client/tests/streamable_http_test_support.rs
 @@ -353,7 +353,7 @@ pub(crate) async fn spawn_exec_server() -> anyhow::Result<ExecServerProcess> {
@@ -4290,19 +4485,32 @@ index e7d6e2c..392c1c3 100644
          .spawn()?;
  
      let websocket_url = read_exec_server_listen_url(&mut child).await?;
+diff --git a/codex-rs/tui/src/app/agents_overview_tests.rs b/codex-rs/tui/src/app/agents_overview_tests.rs
+index c6dab4c6..5007a5fe 100644
+--- a/codex-rs/tui/src/app/agents_overview_tests.rs
++++ b/codex-rs/tui/src/app/agents_overview_tests.rs
+@@ -2448,7 +2448,7 @@ async fn new_session_selects_its_task_when_the_open_dock_receives_the_row() -> R
+     app.local_settings.tui.animations = false;
+     std::fs::write(
+         &app.local_settings.user_config_path,
+-        "[features]\ntui_workspace = true\n[tui]\nanimations = false\n",
++        "model_provider = \"openai\"\n[features]\ntui_workspace = true\n[tui]\nanimations = false\n",
+     )?;
+     app.config.features.enable(Feature::TuiWorkspace)?;
+     let mut tui = crate::tui::test_support::make_test_tui_with_size(Size::new(
 diff --git a/codex-rs/tui/src/app/event_dispatch.rs b/codex-rs/tui/src/app/event_dispatch.rs
-index da28bf2..4b25e8a 100644
+index 49b129e6..6302479a 100644
 --- a/codex-rs/tui/src/app/event_dispatch.rs
 +++ b/codex-rs/tui/src/app/event_dispatch.rs
-@@ -21,6 +21,7 @@ use codex_app_server_client::AppServerEvent;
- use codex_app_server_protocol::ThreadGoalStatus;
+@@ -26,6 +26,7 @@ use codex_app_server_protocol::ThreadGoalStatus;
+ use codex_app_server_protocol::ThreadStatus;
  #[cfg(target_os = "windows")]
  use codex_app_server_protocol::WindowsSandboxSetupMode;
 +use codex_login::meshagent::MeshAgentAuth;
  
  pub(super) const SHUTDOWN_FIRST_EXIT_TIMEOUT: Duration = Duration::from_secs(/*secs*/ 2);
  
-@@ -141,6 +142,20 @@ impl App {
+@@ -350,6 +351,20 @@ impl App {
                  self.continue_misalignment(app_server, review).await;
              }
              AppEvent::CloseMisalignmentReview => self.chat_widget.show_misalignment_policy_precaution(),
@@ -4321,9 +4529,9 @@ index da28bf2..4b25e8a 100644
 +                );
 +            }
              AppEvent::SkillsListLoaded { ref cwd, .. }
-                 if cwds_differ(cwd, self.config.cwd.as_path()) =>
-             {
-@@ -977,19 +992,33 @@ impl App {
+                 if app_server.thread_params_mode() == crate::ThreadParamsMode::Cloud
+                     || self.chat_widget.session_cwd() != cwd =>
+@@ -1509,19 +1524,33 @@ impl App {
                      }
                  }
              },
@@ -4370,10 +4578,10 @@ index da28bf2..4b25e8a 100644
                  return Ok(AppRunControl::Exit(ExitReason::Fatal(message)));
              }
 diff --git a/codex-rs/tui/src/app/experimental_features_tests.rs b/codex-rs/tui/src/app/experimental_features_tests.rs
-index 0b8920c..67243ed 100644
+index 7103c538..b33597c8 100644
 --- a/codex-rs/tui/src/app/experimental_features_tests.rs
 +++ b/codex-rs/tui/src/app/experimental_features_tests.rs
-@@ -10,7 +10,10 @@ async fn experimental_features_use_selected_server_profile_and_preserve_task_set
+@@ -52,7 +52,10 @@ async fn experimental_features_use_selected_server_profile_and_preserve_task_set
      let selected = AbsolutePathBuf::from_absolute_path(home.path().join("work.config.toml"))?;
      let managed = home.path().join("managed.toml");
      std::fs::write(home.path().join("config.toml"), "# unselected\n")?;
@@ -4383,9 +4591,9 @@ index 0b8920c..67243ed 100644
 +        "model_provider = \"openai\"\n[features]\nnetwork_proxy = true\n",
 +    )?;
      std::fs::write(&managed, "")?;
-     let loader = LoaderOverrides {
-         user_config_path: Some(selected.clone()),
-@@ -73,7 +76,7 @@ async fn experimental_features_use_selected_server_profile_and_preserve_task_set
+     let (server, started) = start_feature_server(home.path(), &selected, &managed).await?;
+     let thread = started.session.thread_id;
+@@ -86,7 +89,7 @@ async fn experimental_features_use_selected_server_profile_and_preserve_task_set
      let saved: toml::Value = toml::from_str(&std::fs::read_to_string(&selected)?)?;
      assert_eq!(
          serde_json::to_value(saved)?,
@@ -4394,20 +4602,23 @@ index 0b8920c..67243ed 100644
      );
      assert_eq!(
          (app.config.clone(), app.chat_widget.config_ref().clone()),
+@@ -156,7 +159,10 @@ async fn statusline_uses_the_startup_flag_until_restart() -> Result<()> {
+     let home = tempfile::tempdir()?;
+     let selected = AbsolutePathBuf::from_absolute_path(home.path().join("work.config.toml"))?;
+     let managed = home.path().join("managed.toml");
+-    std::fs::write(&selected, "[features]\ntui_extensions_statusline = true\n")?;
++    std::fs::write(
++        &selected,
++        "model_provider = \"openai\"\n[features]\ntui_extensions_statusline = true\n",
++    )?;
+     std::fs::write(&managed, "")?;
+     let (mut server, started) = start_feature_server(home.path(), &selected, &managed).await?;
+     let thread = started.session.thread_id;
 diff --git a/codex-rs/tui/src/app/tests.rs b/codex-rs/tui/src/app/tests.rs
-index 9c1af27..f6faa39 100644
+index ab14657c..dbfd30c4 100644
 --- a/codex-rs/tui/src/app/tests.rs
 +++ b/codex-rs/tui/src/app/tests.rs
-@@ -5973,7 +5973,7 @@ async fn ctrl_l_clears_owned_history_and_preserves_the_draft() -> Result<()> {
-             .is::<history_cell::SessionHeaderHistoryCell>()
-     );
-     let header = lines_to_single_string(&app.transcript_cells[0].display_lines(/*width*/ 80));
--    assert!(header.contains("OpenAI Codex"));
-+    assert!(header.contains("MeshAgent Codex"));
-     let raw_header = lines_to_single_string(&app.transcript_cells[0].raw_lines());
-     assert!(raw_header.contains("gpt-test"));
-     assert!(!header.contains("old transcript row"));
-@@ -7945,7 +7945,7 @@ async fn in_app_resume_uses_configured_or_explicit_cwd() -> Result<()> {
+@@ -11331,7 +11331,7 @@ async fn in_app_resume_uses_configured_or_explicit_cwd() -> Result<()> {
      ] {
          std::fs::write(
              codex_home.join("config.toml"),
@@ -4416,7 +4627,7 @@ index 9c1af27..f6faa39 100644
          )?;
          for cwd in [
              &launch_cwd,
-@@ -8091,6 +8091,10 @@ async fn remembered_current_cwd_stays_at_launch_across_in_app_resumes() -> Resul
+@@ -11506,6 +11506,10 @@ async fn remembered_current_cwd_stays_at_launch_across_in_app_resumes() -> Resul
      std::fs::create_dir_all(&active_cwd)?;
      std::fs::create_dir_all(&first_session_cwd)?;
      std::fs::create_dir_all(&second_session_cwd)?;
@@ -4428,10 +4639,10 @@ index 9c1af27..f6faa39 100644
          &codex_home,
          &launch_cwd,
 diff --git a/codex-rs/tui/src/app/tests/background_task_defaults_tests.rs b/codex-rs/tui/src/app/tests/background_task_defaults_tests.rs
-index 5512cdb..7484700 100644
+index 36789bff..f98ad604 100644
 --- a/codex-rs/tui/src/app/tests/background_task_defaults_tests.rs
 +++ b/codex-rs/tui/src/app/tests/background_task_defaults_tests.rs
-@@ -243,7 +243,7 @@ async fn command_center_new_reads_server_defaults_for_actual_destination() -> Re
+@@ -240,7 +240,7 @@ async fn command_center_new_reads_server_defaults_for_actual_destination() -> Re
                  if mode == "local-default-provider" {
                      "model_provider = \"ollama\"\n"
                  } else {
@@ -4440,7 +4651,7 @@ index 5512cdb..7484700 100644
                  }
              ),
          )?;
-@@ -259,7 +259,7 @@ async fn command_center_new_reads_server_defaults_for_actual_destination() -> Re
+@@ -256,7 +256,7 @@ async fn command_center_new_reads_server_defaults_for_actual_destination() -> Re
                  if mode == "local" || mode == "local-cli-provider" || mode == "local-cli-model" {
                      "model_provider = \"ollama\"\n"
                  } else {
@@ -4449,27 +4660,29 @@ index 5512cdb..7484700 100644
                  }
              ),
          )?;
-diff --git a/codex-rs/tui/src/app/tests/daybreak_tests.rs b/codex-rs/tui/src/app/tests/daybreak_tests.rs
-index f7b9629..42bf3ee 100644
---- a/codex-rs/tui/src/app/tests/daybreak_tests.rs
-+++ b/codex-rs/tui/src/app/tests/daybreak_tests.rs
-@@ -19,7 +19,10 @@ async fn cyber_refusal_reads_eligibility_without_changing_the_model() -> Result<
-     // Embedded account discovery reloads the bootstrap URL from disk.
+@@ -718,7 +718,7 @@ async fn command_center_new_preserves_only_selected_server_profiles() -> Result<
+     let home = tempdir()?;
      std::fs::write(
-         app.config.codex_home.join("config.toml"),
--        format!("chatgpt_base_url = {:?}\n", backend.uri()),
-+        format!(
-+            "model_provider = \"openai\"\nchatgpt_base_url = {:?}\n",
-+            backend.uri()
-+        ),
+         home.path().join("config.toml"),
+-        "approval_policy = \"never\"\napprovals_reviewer = \"auto_review\"\ndefault_permissions = \":workspace\"\n[permissions.server-only]\nextends = \":read-only\"\n",
++        "model_provider = \"openai\"\napproval_policy = \"never\"\napprovals_reviewer = \"auto_review\"\ndefault_permissions = \":workspace\"\n[permissions.server-only]\nextends = \":read-only\"\n",
      )?;
-     app_test_support::mount_workspace_routing(&backend).await;
-     app.config.cli_auth_credentials_store_mode = AuthCredentialsStoreMode::File;
+     let server_config = ConfigBuilder::default()
+         .codex_home(home.path().into())
+@@ -1150,7 +1150,7 @@ async fn command_center_new_checkout_and_worktree_preserve_source_and_default_br
+         std::fs::write(
+             home.join("config.toml"),
+             format!(
+-                "approvals_reviewer = \"auto_review\"\nsandbox_mode = \"workspace-write\"\napproval_policy = \"on-request\"\nwindows.sandbox = \"unelevated\"\n[projects.{:?}]\ntrust_level = \"trusted\"\n",
++                "model_provider = \"openai\"\napprovals_reviewer = \"auto_review\"\nsandbox_mode = \"workspace-write\"\napproval_policy = \"on-request\"\nwindows.sandbox = \"unelevated\"\n[projects.{:?}]\ntrust_level = \"trusted\"\n",
+                 codex_config::loader::project_trust_key(&source),
+             ),
+         )?;
 diff --git a/codex-rs/tui/src/app/tests/fork_workspace_roots_tests.rs b/codex-rs/tui/src/app/tests/fork_workspace_roots_tests.rs
-index b18a99e..6eab1f9 100644
+index 35ccc93e..8e4aabb4 100644
 --- a/codex-rs/tui/src/app/tests/fork_workspace_roots_tests.rs
 +++ b/codex-rs/tui/src/app/tests/fork_workspace_roots_tests.rs
-@@ -19,7 +19,7 @@ async fn remote_fork_dispatch_preserves_server_workspace_roots() -> Result<()> {
+@@ -31,7 +31,7 @@ async fn check_fork_dispatch(mode: ThreadParamsMode) -> Result<()> {
          std::fs::write(
              home.path().join("config.toml"),
              format!(
@@ -4478,11 +4691,125 @@ index b18a99e..6eab1f9 100644
              ),
          )?;
      }
+diff --git a/codex-rs/tui/src/app/tests/fresh_sparkle_tests.rs b/codex-rs/tui/src/app/tests/fresh_sparkle_tests.rs
+index 84174c8e..87b82d94 100644
+--- a/codex-rs/tui/src/app/tests/fresh_sparkle_tests.rs
++++ b/codex-rs/tui/src/app/tests/fresh_sparkle_tests.rs
+@@ -661,7 +661,8 @@ async fn session_only_astra_picker_shows_stars_only_on_an_untouched_task() -> Re
+     app.local_settings.tui.effects.starfield = true;
+     app.local_settings.tui.disable_paste_burst = Some(true);
+     let config_path = app.config.codex_home.join("config.toml");
+-    let defaults = "model = 'gpt-5.5'\nmodel_reasoning_effort = 'medium'\n";
++    let defaults =
++        "model_provider = \"openai\"\nmodel = 'gpt-5.5'\nmodel_reasoning_effort = 'medium'\n";
+     std::fs::write(&config_path, defaults)?;
+     let mut server = start_config_write_test_app_server(&app).await?;
+     let mut tui = crate::tui::test_support::make_test_tui()?;
+diff --git a/codex-rs/tui/src/app/tests/model_defaults_tests.rs b/codex-rs/tui/src/app/tests/model_defaults_tests.rs
+index 8ea3e091..40638a15 100644
+--- a/codex-rs/tui/src/app/tests/model_defaults_tests.rs
++++ b/codex-rs/tui/src/app/tests/model_defaults_tests.rs
+@@ -16,7 +16,7 @@ async fn session_model_selection_preserves_defaults_and_updates_active_thread()
+         app.config.model_reasoning_effort = Some(ReasoningEffortConfig::Medium);
+         app.config.plan_mode_reasoning_effort = Some(ReasoningEffortConfig::Low);
+         let config_path = app.config.codex_home.join("config.toml");
+-        let original = "# My defaults\nmodel = 'gpt-5.5'\nmodel_reasoning_effort = 'medium'\nplan_mode_reasoning_effort = 'low'\n";
++        let original = "# My defaults\nmodel_provider = \"openai\"\nmodel = 'gpt-5.5'\nmodel_reasoning_effort = 'medium'\nplan_mode_reasoning_effort = 'low'\n";
+         std::fs::write(&config_path, original)?;
+         let mut server = Box::pin(crate::start_embedded_app_server_for_picker(&app.config)).await?;
+         let started = server.start_thread(&app.config).await?;
+diff --git a/codex-rs/tui/src/app/tests/new_session_tests.rs b/codex-rs/tui/src/app/tests/new_session_tests.rs
+index 1ba1dad8..2cade4f7 100644
+--- a/codex-rs/tui/src/app/tests/new_session_tests.rs
++++ b/codex-rs/tui/src/app/tests/new_session_tests.rs
+@@ -420,7 +420,7 @@ async fn new_session_on_same_provider_preserves_quota_and_pending_recovery() ->
+     std::fs::write(
+         app.config.codex_home.join("config.toml"),
+         format!(
+-            "cli_auth_credentials_store = 'file'\nchatgpt_base_url = {:?}\n",
++            "model_provider = \"openai\"\ncli_auth_credentials_store = 'file'\nchatgpt_base_url = {:?}\n",
+             backend.uri()
+         ),
+     )?;
+@@ -712,6 +712,10 @@ async fn new_sessions_preserve_yolo_launch_and_later_permission_choices() -> Res
+ async fn new_session_preserves_vim_line_yank() -> Result<()> {
+     let (mut app, _events, _ops) = make_test_app_with_channels().await;
+     let home = tempdir()?;
++    std::fs::write(
++        home.path().join("config.toml"),
++        "model_provider = \"openai\"\n",
++    )?;
+     app.config.codex_home = home.path().to_path_buf().abs();
+     app.config.sqlite = SqliteConfig::new_for_testing(home.path().abs());
+     app.chat_widget.toggle_vim_mode_and_notify();
+@@ -854,7 +858,7 @@ async fn replacement_uses_server_defaults_and_preserves_explicit_launch_settings
+         let reviewer_settings = if explicit == "other_provider" {
+             "model_provider = 'ollama'"
+         } else {
+-            "approvals_reviewer = 'user'"
++            "model_provider = 'openai'\napprovals_reviewer = 'user'"
+         };
+         std::fs::write(
+             server_home.path().join("work.config.toml"),
+@@ -1373,6 +1377,10 @@ async fn replacement_failure_keeps_current_task_and_restores_input() -> Result<(
+         let home = tempdir()?;
+         app.config.codex_home = home.path().to_path_buf().abs();
+         app.config.sqlite = SqliteConfig::new_for_testing(home.path().abs());
++        std::fs::write(
++            home.path().join("config.toml"),
++            "model_provider = \"openai\"\n",
++        )?;
+         let current = ThreadId::new();
+         app.enqueue_primary_thread_session(
+             test_thread_session(current, app.config.cwd.to_path_buf()),
+@@ -2320,7 +2328,7 @@ async fn replacement_preserves_remote_launch_paths_and_older_servers() -> Result
+         app.config.sqlite = SqliteConfig::new_for_testing(home.path().abs());
+         std::fs::write(
+             home.path().join("config.toml"),
+-            "model = \"configured-model\"\ndeveloper_instructions = 'server instructions'\nfeatures.terminal_visualization_instructions = true\n",
++            "model_provider = \"openai\"\nmodel = \"configured-model\"\ndeveloper_instructions = 'server instructions'\nfeatures.terminal_visualization_instructions = true\n",
+         )?;
+         app.enqueue_primary_thread_session(
+             ThreadSessionState {
+@@ -2573,7 +2581,7 @@ async fn provider_continuation_starts_current_provider_and_drafts_saved_referenc
+         app.config.sqlite = SqliteConfig::new_for_testing(home.path().abs());
+         std::fs::write(
+             home.path().join("config.toml"),
+-            "model = 'current-model'\n[tui]\nresume_cwd = 'current'\n",
++            "model_provider = \"openai\"\nmodel = 'current-model'\n[tui]\nresume_cwd = 'current'\n",
+         )?;
+         crate::legacy_core::config::set_project_trust_level(
+             home.path(),
+diff --git a/codex-rs/tui/src/app/tests/permission_selection_tests.rs b/codex-rs/tui/src/app/tests/permission_selection_tests.rs
+index 6beed5db..b841711f 100644
+--- a/codex-rs/tui/src/app/tests/permission_selection_tests.rs
++++ b/codex-rs/tui/src/app/tests/permission_selection_tests.rs
+@@ -10,6 +10,7 @@ async fn statusline_uses_embedded_enforcement_for_an_ambiguous_sandbox() -> Resu
+     std::fs::write(
+         home.path().join("config.toml"),
+         r#"
++model_provider = "openai"
+ default_permissions = "offline"
+ [permissions.offline.filesystem]
+ ":root" = "write"
+diff --git a/codex-rs/tui/src/app/tests/projectless_tests.rs b/codex-rs/tui/src/app/tests/projectless_tests.rs
+index 7374574f..4ad6de7b 100644
+--- a/codex-rs/tui/src/app/tests/projectless_tests.rs
++++ b/codex-rs/tui/src/app/tests/projectless_tests.rs
+@@ -14,7 +14,7 @@ async fn projectless_new_uses_the_reviewer_for_the_final_permissions() -> Result
+     let cwd = tempfile::tempdir()?;
+     std::fs::write(
+         home.path().join("config.toml"),
+-        "[windows]\nsandbox = 'unelevated'\n",
++        "model_provider = \"openai\"\n[windows]\nsandbox = 'unelevated'\n",
+     )?;
+     app.config.codex_home = home.path().abs();
+     app.config = app.rebuild_config_for_cwd(cwd.path().to_path_buf()).await?;
 diff --git a/codex-rs/tui/src/app/tests/security_setup_tests.rs b/codex-rs/tui/src/app/tests/security_setup_tests.rs
-index b2e8bf8..ac0e479 100644
+index 54baec87..3c7ca13e 100644
 --- a/codex-rs/tui/src/app/tests/security_setup_tests.rs
 +++ b/codex-rs/tui/src/app/tests/security_setup_tests.rs
-@@ -22,7 +22,10 @@ async fn security_setup_fetch_with_default_features_uses_authenticated_codex_end
+@@ -23,7 +23,10 @@ async fn security_setup_fetch_with_default_features_uses_authenticated_codex_end
      app.config.cli_auth_credentials_store_mode = AuthCredentialsStoreMode::File;
      std::fs::write(
          app.config.codex_home.join("config.toml"),
@@ -4494,8 +4821,60 @@ index b2e8bf8..ac0e479 100644
      )?;
      write_chatgpt_auth(
          &app.config.codex_home,
+diff --git a/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs b/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs
+index e4bda4e3..d8851a7d 100644
+--- a/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs
++++ b/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs
+@@ -3230,6 +3230,10 @@ pub(super) fn recorded_params(requests: &RecordedRequests, method: &str) -> Vec<
+ async fn make_history_test_app() -> Result<(Box<App>, tempfile::TempDir)> {
+     let mut app = make_test_app().await;
+     let codex_home = tempdir()?;
++    std::fs::write(
++        codex_home.path().join("config.toml"),
++        "model_provider = \"openai\"\n",
++    )?;
+     app.config.codex_home = codex_home.path().to_path_buf().abs();
+     app.config.sqlite = SqliteConfig::new_for_testing(codex_home.path().abs());
+     Ok((app, codex_home))
+@@ -4358,7 +4362,7 @@ async fn local_daemon_registers_approval_gated_mcp_tools_for_both_start_paths_sc
+     app.config.sqlite = SqliteConfig::new_for_testing(codex_home.path().abs());
+     std::fs::write(
+         codex_home.path().join("config.toml"),
+-        "web_search = \"disabled\"\n[desktop]\ngit-worktree-root = 'relative'\n",
++        "model_provider = \"openai\"\nweb_search = \"disabled\"\n[desktop]\ngit-worktree-root = 'relative'\n",
+     )?;
+     // Keep the large lifecycle futures off the Windows test thread's stack.
+     let (mut app_server, mut requests, mut proxy) = Box::pin(start_recording_app_server(
+@@ -4888,7 +4892,7 @@ async fn check_dynamic_tool_requests(
+     std::fs::write(
+         codex_home.path().join("config.toml"),
+         format!(
+-            "daybreak = true\nmodel_catalog_json = {:?}\nchatgpt_base_url = {backend_url:?}\ncli_auth_credentials_store = \"file\"\nopenai_base_url = {api_url:?}\nfeatures.cli_daybreak = {rollout_enabled}\nfeatures.api_key_cyber_access_programs = {api_key_cyber_access_programs}\n",
++            "model_provider = \"openai\"\ndaybreak = true\nmodel_catalog_json = {:?}\nchatgpt_base_url = {backend_url:?}\ncli_auth_credentials_store = \"file\"\nopenai_base_url = {api_url:?}\nfeatures.cli_daybreak = {rollout_enabled}\nfeatures.api_key_cyber_access_programs = {api_key_cyber_access_programs}\n",
+             catalog_path.display().to_string()
+         ),
+     )?;
+@@ -7336,6 +7340,10 @@ async fn change_directory_scenario() -> Result<()> {
+     let codex_home = tempdir()?;
+     app.config.codex_home = codex_home.path().to_path_buf().abs();
+     app.config.sqlite = SqliteConfig::new_for_testing(codex_home.path().abs());
++    fs::write(
++        codex_home.path().join("config.toml"),
++        "model_provider = \"openai\"\n",
++    )?;
+     app.harness_overrides.permission_profile = Some(PermissionProfile::workspace_write());
+     let names = ["root", "trusted", "unknown", "untrusted", "p", "failure"];
+     let [current, trusted, unknown, untrusted, mismatch, failed] =
+@@ -7799,6 +7807,7 @@ fn fresh_session_keeps_its_name_and_draft_when_cycling_backends() -> Result<()>
+                 std::fs::write(
+                     &app.local_settings.user_config_path,
+                     toml::to_string(&serde_json::json!({
++                        "model_provider": "openai",
+                         "projects": { (project_key.clone()): { "trust_level": "trusted" } },
+                         "tui": { "default_hosts": expected_defaults },
+                     }))?,
 diff --git a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__navigation_reconnect__daemon_command_center_vanished_rename.snap b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__navigation_reconnect__daemon_command_center_vanished_rename.snap
-index 9ccef21..5d35e27 100644
+index 3920475b..b2a29fa4 100644
 --- a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__navigation_reconnect__daemon_command_center_vanished_rename.snap
 +++ b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__navigation_reconnect__daemon_command_center_vanished_rename.snap
 @@ -25,4 +25,4 @@ expression: "render_bottom_popup(&app.chat_widget, 100)"
@@ -4503,21 +4882,30 @@ index 9ccef21..5d35e27 100644
                                                            │
                                                            │
 -  Service v2.0.0 ≠ Codex CLI v0.0.0 · /daemon
-+  Service v2.0.0 ≠ Codex CLI v0.160.0-meshagent.1 · /daemon
++  Service v2.0.0 ≠ Codex CLI v0.175.0-meshagent.1 · /daemon
 diff --git a/codex-rs/tui/src/app/tests/startup_defaults_tests.rs b/codex-rs/tui/src/app/tests/startup_defaults_tests.rs
-index 22e27ed..b3026fe 100644
+index e14540a1..60ed359f 100644
 --- a/codex-rs/tui/src/app/tests/startup_defaults_tests.rs
 +++ b/codex-rs/tui/src/app/tests/startup_defaults_tests.rs
-@@ -46,7 +46,7 @@ async fn cli_fork_omits_implicit_model_and_effort() -> Result<()> {
+@@ -74,7 +74,7 @@ async fn agents_overview_startup_restores_saved_grouping() -> Result<()> {
      let home = tempdir()?;
      std::fs::write(
          home.path().join("config.toml"),
--        "model = \"gpt-5.5\"\nmodel_reasoning_effort = \"low\"\nfeatures.fast_mode = true\n",
-+        "model_provider = \"openai\"\nmodel = \"gpt-5.5\"\nmodel_reasoning_effort = \"low\"\nfeatures.fast_mode = true\n",
+-        "[tui]\nagents_overview_grouping = \"status\"\nanimations = false\n",
++        "model_provider = \"openai\"\n[tui]\nagents_overview_grouping = \"status\"\nanimations = false\n",
+     )?;
+     let mut config = ConfigBuilder::default()
+         .codex_home(home.path().to_path_buf())
+@@ -137,7 +137,7 @@ async fn cli_fork_omits_implicit_model_and_effort() -> Result<()> {
+     let home = tempdir()?;
+     std::fs::write(
+         home.path().join("config.toml"),
+-        "model = \"gpt-5.5\"\nmodel_reasoning_effort = \"low\"\nservice_tier = \"flex\"\nfeatures.fast_mode = true\n",
++        "model_provider = \"openai\"\nmodel = \"gpt-5.5\"\nmodel_reasoning_effort = \"low\"\nservice_tier = \"flex\"\nfeatures.fast_mode = true\n",
      )?;
      let config = ConfigBuilder::default()
          .codex_home(home.path().to_path_buf())
-@@ -99,7 +99,7 @@ async fn cli_fork_omits_implicit_model_and_effort() -> Result<()> {
+@@ -191,7 +191,7 @@ async fn cli_fork_omits_implicit_model_and_effort() -> Result<()> {
      );
      std::fs::write(
          home.path().join("config.toml"),
@@ -4526,61 +4914,32 @@ index 22e27ed..b3026fe 100644
      )?;
      let mut tui = crate::tui::test_support::make_test_tui()?;
      let mut run = Box::pin(run_startup_for_test(
-@@ -189,11 +189,11 @@ async fn fresh_startup_uses_server_defaults_with_explicit_and_managed_precedence
-         let server_home = tempdir()?;
-         std::fs::write(
-             client_home.path().join("config.toml"),
--            "model = \"client-model\"\nmodel_reasoning_effort = \"low\"\n",
-+            "model_provider = \"openai\"\nmodel = \"client-model\"\nmodel_reasoning_effort = \"low\"\n",
-         )?;
-         std::fs::write(
-             server_home.path().join("config.toml"),
--            "model = \"server-model\"\nmodel_reasoning_effort = \"high\"\n",
-+            "model_provider = \"openai\"\nmodel = \"server-model\"\nmodel_reasoning_effort = \"high\"\n",
-         )?;
-         if managed {
-             std::fs::write(
-@@ -215,9 +215,9 @@ async fn fresh_startup_uses_server_defaults_with_explicit_and_managed_precedence
-                 std::fs::write(
-                     &path,
-                     if choice == "profile_model" {
--                        "model = \"profile-model\"\n"
-+                        "model_provider = \"openai\"\nmodel = \"profile-model\"\n"
-                     } else {
--                        "model_reasoning_effort = \"low\"\n"
-+                        "model_provider = \"openai\"\nmodel_reasoning_effort = \"low\"\n"
-                     },
-                 )?;
-                 loader_overrides.user_config_path = Some(path.abs());
-@@ -311,11 +311,11 @@ async fn fresh_startup_reads_destination_and_cleared_model_uses_catalog() -> Res
+@@ -780,11 +780,11 @@ async fn fresh_startup_reads_destination_and_cleared_model_uses_catalog() -> Res
          let launch_cwd = tempdir()?;
          std::fs::write(
              client_home.path().join("config.toml"),
--            "model = \"stale-client-model\"\nmodel_reasoning_effort = \"low\"\n",
-+            "model_provider = \"openai\"\nmodel = \"stale-client-model\"\nmodel_reasoning_effort = \"low\"\n",
+-            "model = \"stale-client-model\"\nmodel_reasoning_effort = \"low\"\nmodel_reasoning_summary = \"detailed\"\nfeatures.concurrent_reasoning_summaries = true\n",
++            "model_provider = \"openai\"\nmodel = \"stale-client-model\"\nmodel_reasoning_effort = \"low\"\nmodel_reasoning_summary = \"detailed\"\nfeatures.concurrent_reasoning_summaries = true\n",
          )?;
          std::fs::write(
              server_home.path().join("config.toml"),
--            "model_reasoning_effort = \"high\"\nsandbox_mode = \"read-only\"\n",
-+            "model_provider = \"openai\"\nmodel_reasoning_effort = \"high\"\nsandbox_mode = \"read-only\"\n",
+-            "model_reasoning_effort = \"high\"\nsandbox_mode = \"read-only\"\nmodel_reasoning_summary = \"concise\"\n[model_providers.server-only]\nname = \"OpenAI\"\nwire_api = \"responses\"\n",
++            "model_provider = \"openai\"\nmodel_reasoning_effort = \"high\"\nsandbox_mode = \"read-only\"\nmodel_reasoning_summary = \"concise\"\n[model_providers.server-only]\nname = \"OpenAI\"\nwire_api = \"responses\"\n",
          )?;
          let mut config = ConfigBuilder::default()
              .codex_home(client_home.path().to_path_buf())
-@@ -432,7 +432,7 @@ async fn fresh_startup_falls_back_only_for_unsupported_config_read() -> Result<(
-         let home = tempdir()?;
+@@ -949,7 +949,9 @@ async fn startup_after_directory_trust() -> Result<()> {
+     let write_tier = |tier: &str| {
          std::fs::write(
-             home.path().join("config.toml"),
--            "model = \"client-model\"\nmodel_reasoning_effort = \"low\"\n",
-+            "model_provider = \"openai\"\nmodel = \"client-model\"\nmodel_reasoning_effort = \"low\"\n",
-         )?;
-         let config = ConfigBuilder::default()
-             .codex_home(home.path().to_path_buf())
-@@ -473,11 +473,11 @@ async fn startup_reads_server_defaults_before_starting_thread() -> Result<()> {
-     let server_home = tempdir()?;
-     std::fs::write(
-         client_home.path().join("config.toml"),
--        "model = \"client-model\"\nmodel_reasoning_effort = \"low\"\n",
-+        "model_provider = \"openai\"\nmodel = \"client-model\"\nmodel_reasoning_effort = \"low\"\n",
+             &config_path,
+-            format!("service_tier = \"{tier}\"\n[projects.{project}]\ntrust_level = \"trusted\"\n"),
++            format!(
++                "model_provider = \"openai\"\nservice_tier = \"{tier}\"\n[projects.{project}]\ntrust_level = \"trusted\"\n"
++            ),
+         )
+     };
+     write_tier("priority")?;
+@@ -1014,7 +1016,7 @@ async fn startup_with_server_defaults() -> Result<()> {
      )?;
      std::fs::write(
          server_home.path().join("config.toml"),
@@ -4589,24 +4948,22 @@ index 22e27ed..b3026fe 100644
      )?;
      let config = ConfigBuilder::default()
          .codex_home(client_home.path().to_path_buf())
-diff --git a/codex-rs/tui/src/app/tests/startup_frame_tests.rs b/codex-rs/tui/src/app/tests/startup_frame_tests.rs
-index c836d54..ac43c21 100644
---- a/codex-rs/tui/src/app/tests/startup_frame_tests.rs
-+++ b/codex-rs/tui/src/app/tests/startup_frame_tests.rs
-@@ -162,7 +162,7 @@ async fn owned_startup_preserves_loading_until_resume_replay_is_applied() -> Res
-         if has_answer {
-             assert!(rendered.contains("Retained answer after resume."));
-         } else {
--            assert!(rendered.contains("OpenAI Codex"));
-+            assert!(rendered.contains("MeshAgent Codex"));
-         }
-         tui.set_owned_screen(/*owned*/ false)?;
-         app_server.shutdown().await?;
+@@ -1081,6 +1083,10 @@ async fn cloud_startup_with_prompt() -> Result<()> {
+     use codex_app_server_protocol::UserInput;
+ 
+     let home = tempdir()?;
++    std::fs::write(
++        home.path().join("config.toml"),
++        "model_provider = \"openai\"\n",
++    )?;
+     let config = ConfigBuilder::default()
+         .codex_home(home.path().to_path_buf())
+         .harness_overrides(ConfigOverrides {
 diff --git a/codex-rs/tui/src/app_event.rs b/codex-rs/tui/src/app_event.rs
-index ce30da4..a9fb627 100644
+index 922e48ce..dee7aa62 100644
 --- a/codex-rs/tui/src/app_event.rs
 +++ b/codex-rs/tui/src/app_event.rs
-@@ -37,6 +37,7 @@ use codex_app_server_protocol::ThreadGoalStatus;
+@@ -39,6 +39,7 @@ use codex_app_server_protocol::ThreadGoalStatus;
  use codex_app_server_protocol::ThreadItemsListResponse;
  use codex_connectors::AppInfo;
  use codex_file_search::FileMatch;
@@ -4614,7 +4971,7 @@ index ce30da4..a9fb627 100644
  use codex_message_history::HistoryBatchCursor;
  use codex_protocol::ThreadId;
  use codex_protocol::openai_models::ModelPreset;
-@@ -278,6 +279,16 @@ pub(crate) struct AgentsOverviewThreadRefresh {
+@@ -364,6 +365,16 @@ impl std::fmt::Debug for OriginRequestHandle {
  #[allow(clippy::large_enum_variant)]
  #[derive(Debug, IntoStaticStr)]
  pub(crate) enum AppEvent {
@@ -4628,14 +4985,14 @@ index ce30da4..a9fb627 100644
 +        project_name: String,
 +        result: Result<(), String>,
 +    },
-     SecuritySetupLoaded {
-         request_id: uuid::Uuid,
-         identity: crate::security_setup::Identity,
+     BackendCompletion {
+         backend_id: BackendId,
+         generation: Uuid,
 diff --git a/codex-rs/tui/src/app_server_session.rs b/codex-rs/tui/src/app_server_session.rs
-index f45e2b1..6ba1dad 100644
+index 6b5e87d0..26f0cd60 100644
 --- a/codex-rs/tui/src/app_server_session.rs
 +++ b/codex-rs/tui/src/app_server_session.rs
-@@ -2536,6 +2536,11 @@ mod tests {
+@@ -3654,6 +3654,11 @@ mod tests {
      use tempfile::TempDir;
  
      async fn build_config(temp_dir: &TempDir) -> Config {
@@ -4647,8 +5004,30 @@ index f45e2b1..6ba1dad 100644
          ConfigBuilder::default()
              .codex_home(temp_dir.path().to_path_buf())
              .build()
+@@ -3760,6 +3765,10 @@ mod tests {
+                 .any(|model| model.available_access_programs.is_some())
+         );
+         let client_home = tempfile::tempdir()?;
++        std::fs::write(
++            client_home.path().join("config.toml"),
++            "model_provider = \"openai\"\n",
++        )?;
+         let key = "features.api_key_cyber_access_programs";
+         for (server_enabled, cli_override, forwarding_enabled) in [
+             (false, None, false),
+@@ -3769,7 +3778,9 @@ mod tests {
+         ] {
+             std::fs::write(
+                 codex_home.path().join("config.toml"),
+-                format!("[features]\napi_key_cyber_access_programs = {server_enabled}\n"),
++                format!(
++                    "model_provider = \"openai\"\n[features]\napi_key_cyber_access_programs = {server_enabled}\n"
++                ),
+             )?;
+             let client_config = ConfigBuilder::default()
+                 .codex_home(client_home.path().to_path_buf())
 diff --git a/codex-rs/tui/src/app_server_session/prompt_history_tests.rs b/codex-rs/tui/src/app_server_session/prompt_history_tests.rs
-index 28092d3..852f67b 100644
+index dd67f9f8..83b8d279 100644
 --- a/codex-rs/tui/src/app_server_session/prompt_history_tests.rs
 +++ b/codex-rs/tui/src/app_server_session/prompt_history_tests.rs
 @@ -27,6 +27,10 @@ async fn lifecycle_metadata_uses_local_prompt_history() -> Result<()> {
@@ -4663,7 +5042,7 @@ index 28092d3..852f67b 100644
              .codex_home(server_home.path().to_path_buf())
              .build()
 diff --git a/codex-rs/tui/src/app_server_session/rollout_history_tests.rs b/codex-rs/tui/src/app_server_session/rollout_history_tests.rs
-index 0a6cd18..6fd2cbf 100644
+index 776ed2d4..2d7cfd2e 100644
 --- a/codex-rs/tui/src/app_server_session/rollout_history_tests.rs
 +++ b/codex-rs/tui/src/app_server_session/rollout_history_tests.rs
 @@ -15,6 +15,10 @@ use pretty_assertions::assert_eq;
@@ -4677,7 +5056,7 @@ index 0a6cd18..6fd2cbf 100644
      ConfigBuilder::default()
          .codex_home(temp_dir.path().to_path_buf())
          .build()
-@@ -27,7 +31,7 @@ async fn remote_resume_restores_saved_server_profile_without_permission_override
+@@ -43,7 +47,7 @@ async fn resume_with_saved_server_profile() -> Result<()> {
      let home = tempfile::tempdir()?;
      std::fs::write(
          home.path().join("config.toml"),
@@ -4686,21 +5065,34 @@ index 0a6cd18..6fd2cbf 100644
      )?;
      let config = build_config(&home).await;
      let client_config = ConfigBuilder::default()
+diff --git a/codex-rs/tui/src/bottom_pane/snapshots/codex_tui__bottom_pane__chat_composer__tests__vim_empty_normal_slash.snap b/codex-rs/tui/src/bottom_pane/snapshots/codex_tui__bottom_pane__chat_composer__tests__vim_empty_normal_slash.snap
+index 2ec719e8..6710facb 100644
+--- a/codex-rs/tui/src/bottom_pane/snapshots/codex_tui__bottom_pane__chat_composer__tests__vim_empty_normal_slash.snap
++++ b/codex-rs/tui/src/bottom_pane/snapshots/codex_tui__bottom_pane__chat_composer__tests__vim_empty_normal_slash.snap
+@@ -6,7 +6,7 @@ expression: terminal.backend()
+ "                  use                                       "
+ "  /presets        run or save reusable prompts and slash    "
+ "                  commands                                  "
+-"  /ide            include current selection, open files, and"
++"  /project        choose the active MeshAgent project       "
+ "                                                            "
+ "› /                                                         "
+ "                                                            "
 diff --git a/codex-rs/tui/src/chatwidget.rs b/codex-rs/tui/src/chatwidget.rs
-index 7fafd6d..d1da687 100644
+index 4651454c..710ed75a 100644
 --- a/codex-rs/tui/src/chatwidget.rs
 +++ b/codex-rs/tui/src/chatwidget.rs
-@@ -323,6 +323,7 @@ use self::plan_implementation::PLAN_IMPLEMENTATION_TITLE;
+@@ -330,6 +330,7 @@ mod model_command;
  mod model_popup_state;
  mod model_popups;
  mod notifications;
 +mod project_popup;
+ pub(crate) mod quick_dials;
  mod session_model_selection;
  use self::notifications::Notification;
- pub(crate) use self::session_model_selection::AstraModelPickerAction;
 diff --git a/codex-rs/tui/src/chatwidget/project_popup.rs b/codex-rs/tui/src/chatwidget/project_popup.rs
 new file mode 100644
-index 0000000..326390c
+index 00000000..326390cf
 --- /dev/null
 +++ b/codex-rs/tui/src/chatwidget/project_popup.rs
 @@ -0,0 +1,108 @@
@@ -4813,12 +5205,12 @@ index 0000000..326390c
 +    }
 +}
 diff --git a/codex-rs/tui/src/chatwidget/slash_dispatch.rs b/codex-rs/tui/src/chatwidget/slash_dispatch.rs
-index 4fe2ed0..04cd482 100644
+index e6ae60f8..9c1ff905 100644
 --- a/codex-rs/tui/src/chatwidget/slash_dispatch.rs
 +++ b/codex-rs/tui/src/chatwidget/slash_dispatch.rs
-@@ -340,6 +340,9 @@ impl ChatWidget {
-                 self.open_model_popup();
-                 self.defer_input_until_settings_applied();
+@@ -439,6 +439,9 @@ impl ChatWidget {
+             SlashCommand::Presets => {
+                 self.open_quick_dial_menu();
              }
 +            SlashCommand::Project => {
 +                self.open_meshagent_project_popup();
@@ -4826,19 +5218,19 @@ index 4fe2ed0..04cd482 100644
              SlashCommand::Plan => {
                  self.apply_plan_slash_command();
              }
-@@ -1255,6 +1258,7 @@ impl ChatWidget {
-             | SlashCommand::Compact
+@@ -1410,6 +1413,7 @@ impl ChatWidget {
              | SlashCommand::Review
              | SlashCommand::Model
+             | SlashCommand::Presets
 +            | SlashCommand::Project
              | SlashCommand::Plan
              | SlashCommand::Goal
              | SlashCommand::Side
 diff --git a/codex-rs/tui/src/chatwidget/tests/helpers.rs b/codex-rs/tui/src/chatwidget/tests/helpers.rs
-index 6565e1e..5eadc96 100644
+index c6d82679..02f4bc90 100644
 --- a/codex-rs/tui/src/chatwidget/tests/helpers.rs
 +++ b/codex-rs/tui/src/chatwidget/tests/helpers.rs
-@@ -9,6 +9,11 @@ pub(super) async fn test_config() -> (tempfile::TempDir, Config) {
+@@ -19,6 +19,11 @@ pub(super) async fn test_config() -> (tempfile::TempDir, Config) {
          .prefix("chatwidget-tests-")
          .tempdir()
          .expect("tempdir");
@@ -4850,7 +5242,7 @@ index 6565e1e..5eadc96 100644
      let mut config = Config::load_default_with_cli_overrides_for_codex_home(
          codex_home.path().to_path_buf(),
          Vec::new(),
-@@ -17,6 +22,10 @@ pub(super) async fn test_config() -> (tempfile::TempDir, Config) {
+@@ -27,6 +32,10 @@ pub(super) async fn test_config() -> (tempfile::TempDir, Config) {
      .expect("config");
      // Keep generic UI snapshots stable when the bundled catalog default changes.
      config.model = Some("gpt-5.6-sol".to_string());
@@ -4862,7 +5254,7 @@ index 6565e1e..5eadc96 100644
      config.sqlite = codex_state::SqliteConfig::new_for_testing(codex_home.path().abs());
      config.log_dir = codex_home.path().join("log");
 diff --git a/codex-rs/tui/src/chatwidget/tests/popups_and_settings.rs b/codex-rs/tui/src/chatwidget/tests/popups_and_settings.rs
-index 6b1a401..168ddce 100644
+index 90b30977..4b7fa070 100644
 --- a/codex-rs/tui/src/chatwidget/tests/popups_and_settings.rs
 +++ b/codex-rs/tui/src/chatwidget/tests/popups_and_settings.rs
 @@ -12,6 +12,7 @@ use codex_app_server_protocol::PluginShareContext;
@@ -4920,10 +5312,10 @@ index 6b1a401..168ddce 100644
  async fn marketplace_upgrade_loading_popup_snapshot() {
      let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
 diff --git a/codex-rs/tui/src/config_update_tests.rs b/codex-rs/tui/src/config_update_tests.rs
-index 7f0f7c9..e139398 100644
+index 88f0a102..27545d2c 100644
 --- a/codex-rs/tui/src/config_update_tests.rs
 +++ b/codex-rs/tui/src/config_update_tests.rs
-@@ -44,7 +44,7 @@ async fn remote_project_trust_guards_thread_start_and_preserves_repository_decis
+@@ -43,7 +43,7 @@ async fn remote_project_trust_guards_thread_start_and_preserves_repository_decis
      std::fs::write(project_root.join(".git/HEAD"), "ref: refs/heads/main\n")?;
      std::fs::create_dir(project_cwd.join(".codex"))?;
      let undecided_config = format!(
@@ -4933,11 +5325,11 @@ index 7f0f7c9..e139398 100644
              .key_path
              .trim_end_matches(".trust_level")
 diff --git a/codex-rs/tui/src/dynamic_tools_tests.rs b/codex-rs/tui/src/dynamic_tools_tests.rs
-index d80c9e6..676af9e 100644
+index ee65d372..7ae2a653 100644
 --- a/codex-rs/tui/src/dynamic_tools_tests.rs
 +++ b/codex-rs/tui/src/dynamic_tools_tests.rs
-@@ -14,6 +14,10 @@ async fn test_server(
-     tool_arguments: Value,
+@@ -17,6 +17,10 @@ async fn test_server(
+     older_messages: usize,
  ) -> color_eyre::Result<(TempDir, AppServerSession, String, String)> {
      let codex_home = tempfile::tempdir()?;
 +    std::fs::write(
@@ -4947,11 +5339,24 @@ index d80c9e6..676af9e 100644
      let config = ConfigBuilder::default()
          .codex_home(codex_home.path().to_path_buf())
          .build()
+diff --git a/codex-rs/tui/src/get_git_diff.rs b/codex-rs/tui/src/get_git_diff.rs
+index 6a3c9eaa..581fc2c8 100644
+--- a/codex-rs/tui/src/get_git_diff.rs
++++ b/codex-rs/tui/src/get_git_diff.rs
+@@ -379,7 +379,7 @@ mod tests {
+         );
+         std::fs::write(
+             home.path().join("config.toml"),
+-            "default_permissions = ':danger-full-access'\n[permissions.disk]\nextends = ':read-only'\n",
++            "model_provider = \"openai\"\ndefault_permissions = ':danger-full-access'\n[permissions.disk]\nextends = ':read-only'\n",
+         )?;
+         let config = || {
+             ConfigBuilder::default()
 diff --git a/codex-rs/tui/src/lib.rs b/codex-rs/tui/src/lib.rs
-index 84c64d4..43915e7 100644
+index 51b3ae1f..c6d887a4 100644
 --- a/codex-rs/tui/src/lib.rs
 +++ b/codex-rs/tui/src/lib.rs
-@@ -59,6 +59,7 @@ use codex_login::default_client::originator;
+@@ -66,6 +66,7 @@ use codex_login::default_client::originator;
  use codex_login::default_client::set_default_client_residency_requirement;
  use codex_login::enforce_login_restrictions;
  use codex_login::is_workload_identity_selected;
@@ -4959,11 +5364,21 @@ index 84c64d4..43915e7 100644
  use codex_protocol::ThreadId;
  use codex_protocol::auth::AuthMode;
  use codex_protocol::config_types::AltScreenMode;
-@@ -1264,6 +1265,20 @@ async fn run_ratatui_app(
-     let startup_model_provider = initial_config.model_provider_id.clone();
-     let (login_status, mut startup_account) = if workload_identity_selected {
-         (LoginStatus::AuthMode(AuthMode::Chatgpt), None)
-+    } else if initial_config.model_provider.is_meshagent() {
+@@ -1403,30 +1404,50 @@ async fn run_ratatui_app(
+     #[cfg(target_os = "windows")]
+     let mut trust_decision_was_made = false;
+     let mut startup_model_provider = initial_config.model_provider_id.clone();
+-    let Some(active_app_server) = app_server.as_mut() else {
+-        unreachable!("app server should exist when auth is required");
+-    };
+-    let login_status = startup_draft
+-        .run_until(
+-            &mut tui,
+-            get_login_status(active_app_server, &initial_config),
++    let meshagent_login = !uses_remote_workspace
++        && !workload_identity_selected
++        && initial_config.model_provider.is_meshagent();
++    let (login_status, mut startup_account) = if meshagent_login {
 +        let authenticated = MeshAgentAuth::from_environment()
 +            .and_then(|auth| auth.active_account())
 +            .ok()
@@ -4976,96 +5391,182 @@ index 84c64d4..43915e7 100644
 +                LoginStatus::NotAuthenticated
 +            },
 +            None,
-+        )
-     } else {
-         let Some(active_app_server) = app_server.as_mut() else {
-             unreachable!("app server should exist when auth is required");
-@@ -1284,9 +1299,10 @@ async fn run_ratatui_app(
+         )
+-        .await;
+-    clear_inline_loading(&mut tui);
+-    let (login_status, mut startup_account) = match login_status {
+-        Ok(Ok((login_status, account))) => (login_status, Some(account)),
+-        Ok(Err(err)) => {
+-            shutdown_startup_session(app_server.take(), &mut terminal_restore_guard).await;
+-            return Err(err);
+-        }
+-        Err(err) => {
+-            shutdown_startup_session(app_server.take(), &mut terminal_restore_guard).await;
+-            return Err(err.into());
++    } else {
++        let Some(active_app_server) = app_server.as_mut() else {
++            unreachable!("app server should exist when auth is required");
++        };
++        let login_status = startup_draft
++            .run_until(
++                &mut tui,
++                get_login_status(active_app_server, &initial_config),
++            )
++            .await;
++        clear_inline_loading(&mut tui);
++        match login_status {
++            Ok(Ok((login_status, account))) => (login_status, Some(account)),
++            Ok(Err(err)) => {
++                shutdown_startup_session(app_server.take(), &mut terminal_restore_guard).await;
++                return Err(err);
++            }
++            Err(err) => {
++                shutdown_startup_session(app_server.take(), &mut terminal_restore_guard).await;
++                return Err(err.into());
++            }
          }
      };
-     // Workload identity bypasses interactive login; every other provider uses account/read.
 -    let requires_openai_auth = startup_account
 -        .as_ref()
 -        .is_some_and(|account| account.requires_openai_auth);
-+    let requires_openai_auth = initial_config.model_provider.is_meshagent()
++    let requires_openai_auth = meshagent_login
 +        || startup_account
 +            .as_ref()
 +            .is_some_and(|account| account.requires_openai_auth);
      let should_show_onboarding = should_show_onboarding(
          login_status,
          requires_openai_auth,
-@@ -2360,6 +2376,17 @@ pub(crate) mod tests {
-     }
+@@ -1442,17 +1463,19 @@ async fn run_ratatui_app(
+         startup_account = None;
+         let show_login_screen = should_show_login_screen(login_status, requires_openai_auth);
+         let show_wizard = |feature| {
+-            should_show_provider_setup_wizard(
+-                login_status,
+-                requires_openai_auth,
+-                &initial_config,
+-                &app_server_target,
+-                feature,
+-            )
++            !meshagent_login
++                && should_show_provider_setup_wizard(
++                    login_status,
++                    requires_openai_auth,
++                    &initial_config,
++                    &app_server_target,
++                    feature,
++                )
+         };
+         let onboarding_result = run_onboarding_app(
+             OnboardingScreenArgs {
+                 show_login_screen,
++                meshagent_login,
+                 bedrock_setup_enabled: show_wizard(Feature::BedrockSetupWizard),
+                 gcp_setup_enabled: show_wizard(Feature::GcpSetupWizard),
+                 gateway_setup_enabled: show_wizard(Feature::GatewaySetupWizard)
+diff --git a/codex-rs/tui/src/lib_tests.rs b/codex-rs/tui/src/lib_tests.rs
+index d1ee549b..9a5932fc 100644
+--- a/codex-rs/tui/src/lib_tests.rs
++++ b/codex-rs/tui/src/lib_tests.rs
+@@ -31,6 +31,11 @@ fn tui_startup_future_stays_bounded() {
+ }
  
-     async fn build_config(temp_dir: &TempDir) -> std::io::Result<Config> {
-+        let path = temp_dir.path().join("config.toml");
-+        let contents = if path.exists() {
-+            std::fs::read_to_string(&path)?
-+        } else {
-+            String::new()
-+        };
-+        let parsed: codex_config::config_toml::ConfigToml =
-+            toml::from_str(&contents).expect("fixture config");
-+        if parsed.model_provider.is_none() {
-+            std::fs::write(&path, format!("model_provider = \"openai\"\n{contents}"))?;
-+        }
-         ConfigBuilder::default()
-             .loader_overrides(LoaderOverrides::without_managed_config_for_tests())
-             .codex_home(temp_dir.path().to_path_buf())
-@@ -2421,15 +2448,15 @@ requires_openai_auth = {requires_openai_auth}
-                 false,
-             ),
-             (
--                "enabled for the default provider",
--                enabled,
-+                "explicit OpenAI provider",
-+                "model_provider = \"openai\"\n[features]\nbedrock_setup_wizard = true\n",
-                 LoginStatus::NotAuthenticated,
-                 AppServerTarget::Embedded,
--                true,
-+                false,
-             ),
-             (
--                "explicit provider",
--                "model_provider = \"openai\"\n[features]\nbedrock_setup_wizard = true\n",
-+                "disabled for the default MeshAgent provider",
-+                enabled,
-                 LoginStatus::NotAuthenticated,
-                 AppServerTarget::Embedded,
-                 false,
-@@ -2694,7 +2721,7 @@ requires_openai_auth = {requires_openai_auth}
-             std::fs::create_dir_all(&explicit_cwd)?;
-             std::fs::write(
-                 codex_home.join("config.toml"),
--                format!("[tui]\nresume_cwd = \"{configured_mode}\"\n"),
-+                format!("model_provider = \"openai\"\n[tui]\nresume_cwd = \"{configured_mode}\"\n"),
-             )?;
-             let cwd_override = has_explicit_cwd.then_some(explicit_cwd.as_path());
-             let config = ConfigBuilder::default()
-@@ -3358,6 +3385,10 @@ requires_openai_auth = {requires_openai_auth}
-     #[tokio::test]
-     async fn fork_last_filters_latest_session_by_cwd_unless_show_all() -> color_eyre::Result<()> {
-         let temp_dir = TempDir::new()?;
-+        std::fs::write(
-+            temp_dir.path().join("config.toml"),
-+            "model_provider = \"openai\"\n",
-+        )?;
-         let project_cwd = temp_dir.path().join("project");
-         let linked_cwd = temp_dir.path().join("linked-project");
-         let other_cwd = temp_dir.path().join("other-project");
-@@ -3473,6 +3504,10 @@ requires_openai_auth = {requires_openai_auth}
-     async fn latest_session_lookup_falls_back_for_rollout_missing_from_state_db()
-     -> color_eyre::Result<()> {
-         let temp_dir = TempDir::new()?;
-+        std::fs::write(
-+            temp_dir.path().join("config.toml"),
-+            "model_provider = \"openai\"\n",
-+        )?;
-         let project_cwd = temp_dir.path().join("project");
-         std::fs::create_dir_all(&project_cwd)?;
+ async fn build_config(temp_dir: &TempDir) -> std::io::Result<Config> {
++    let fixture = temp_dir.path().join("config.toml");
++    // These fixtures exercise the bundled OpenAI catalog and app-server account API.
++    if !fixture.exists() {
++        std::fs::write(&fixture, "model_provider = \"openai\"\n")?;
++    }
+     ConfigBuilder::default()
+         .loader_overrides(LoaderOverrides::without_managed_config_for_tests())
+         .codex_home(temp_dir.path().to_path_buf())
+@@ -115,7 +120,7 @@ async fn provider_setup_wizards_require_eligible_onboarding() -> color_eyre::Res
+         websocket_url: "ws://127.0.0.1:4500/".to_string(),
+         auth_token: None,
+     };
+-    let enabled = "[features]\nbedrock_setup_wizard = true\ngcp_setup_wizard = true\ngateway_setup_wizard = true\n";
++    let enabled = "model_provider = \"openai\"\n[features]\nbedrock_setup_wizard = true\ngcp_setup_wizard = true\ngateway_setup_wizard = true\n";
+     let wizards = [
+         Feature::BedrockSetupWizard,
+         Feature::GcpSetupWizard,
+@@ -125,39 +130,39 @@ async fn provider_setup_wizards_require_eligible_onboarding() -> color_eyre::Res
+ 
+     for (label, config_toml, login_status, target, expected) in [
+         (
+-            "provider defaults",
++            "MeshAgent provider defaults",
+             "",
+             LoginStatus::NotAuthenticated,
+             AppServerTarget::Embedded,
+-            defaults,
++            [false, false, false],
+         ),
+         (
+             "explicitly disabled",
+-            "[features]\nbedrock_setup_wizard = false\ngcp_setup_wizard = false\ngateway_setup_wizard = false\n",
++            "model_provider = \"openai\"\n[features]\nbedrock_setup_wizard = false\ngcp_setup_wizard = false\ngateway_setup_wizard = false\n",
+             LoginStatus::NotAuthenticated,
+             AppServerTarget::Embedded,
+             [false, false, false],
+         ),
+         (
+             "only GCP enabled",
+-            "[features]\nbedrock_setup_wizard = false\ngcp_setup_wizard = true\ngateway_setup_wizard = false\n",
++            "model_provider = \"openai\"\n[features]\nbedrock_setup_wizard = false\ngcp_setup_wizard = true\ngateway_setup_wizard = false\n",
+             LoginStatus::NotAuthenticated,
+             AppServerTarget::Embedded,
+             [false, true, false],
+         ),
+         (
+             "only custom gateway enabled",
+-            "[features]\nbedrock_setup_wizard = false\ngcp_setup_wizard = false\ngateway_setup_wizard = true\n",
++            "model_provider = \"openai\"\n[features]\nbedrock_setup_wizard = false\ngcp_setup_wizard = false\ngateway_setup_wizard = true\n",
+             LoginStatus::NotAuthenticated,
+             AppServerTarget::Embedded,
+             [false, false, true],
+         ),
+         (
+-            "enabled for the default provider",
+-            enabled,
++            "MeshAgent with OpenAI setup wizards enabled",
++            "[features]\nbedrock_setup_wizard = true\ngcp_setup_wizard = true\ngateway_setup_wizard = true\n",
+             LoginStatus::NotAuthenticated,
+             AppServerTarget::Embedded,
+-            [true, true, true],
++            [false, false, false],
+         ),
+         (
+             "explicit OpenAI provider with default flags",
+@@ -193,7 +198,7 @@ gateway_setup_wizard = true
+         ),
+         (
+             "forced ChatGPT login",
+-            "forced_login_method = \"chatgpt\"\n[features]\nbedrock_setup_wizard = true\ngcp_setup_wizard = true\ngateway_setup_wizard = true\n",
++            "model_provider = \"openai\"\nforced_login_method = \"chatgpt\"\n[features]\nbedrock_setup_wizard = true\ngcp_setup_wizard = true\ngateway_setup_wizard = true\n",
+             LoginStatus::NotAuthenticated,
+             AppServerTarget::Embedded,
+             [false, false, false],
+@@ -525,7 +530,7 @@ async fn startup_resume_and_fork_use_configured_or_explicit_cwd() -> color_eyre:
+         std::fs::create_dir_all(&explicit_cwd)?;
+         std::fs::write(
+             codex_home.join("config.toml"),
+-            format!("[tui]\nresume_cwd = \"{configured_mode}\"\n"),
++            format!("model_provider = \"openai\"\n[tui]\nresume_cwd = \"{configured_mode}\"\n"),
+         )?;
+         let cwd_override = has_explicit_cwd.then_some(explicit_cwd.as_path());
          let config = ConfigBuilder::default()
+@@ -1143,6 +1148,10 @@ async fn fork_last_filters_latest_session_by_cwd_unless_show_all() -> color_eyre
+         format!("gitdir: {}", admin.display()),
+     )?;
+ 
++    std::fs::write(
++        temp_dir.path().join("config.toml"),
++        "model_provider = \"openai\"\n",
++    )?;
+     let mut config = ConfigBuilder::default()
+         .codex_home(temp_dir.path().to_path_buf())
+         .harness_overrides(ConfigOverrides {
 diff --git a/codex-rs/tui/src/onboarding/auth.rs b/codex-rs/tui/src/onboarding/auth.rs
-index 29022d5..c3762cc 100644
+index ecd87a72..e36ea577 100644
 --- a/codex-rs/tui/src/onboarding/auth.rs
 +++ b/codex-rs/tui/src/onboarding/auth.rs
 @@ -16,6 +16,9 @@ use codex_app_server_protocol::ClientRequest;
@@ -5078,7 +5579,7 @@ index 29022d5..c3762cc 100644
  use codex_login::read_openai_api_key_from_env;
  use codex_protocol::auth::AuthMode;
  use crossterm::event::KeyCode;
-@@ -82,6 +85,9 @@ mod headless_chatgpt_login;
+@@ -83,6 +86,9 @@ pub(super) use headless_chatgpt_login::render_device_code_prompt;
  #[derive(Clone)]
  pub(crate) enum SignInState {
      PickMode,
@@ -5088,15 +5589,16 @@ index 29022d5..c3762cc 100644
      ChatGptContinueInBrowser(ContinueInBrowserState),
      #[allow(dead_code)]
      ChatGptDeviceCode(ContinueWithDeviceCodeState),
-@@ -95,12 +101,25 @@ pub(crate) enum SignInState {
+@@ -108,6 +114,7 @@ pub(crate) enum SignInState {
  
  #[derive(Clone, Copy, Debug, PartialEq, Eq)]
  pub(crate) enum SignInOption {
 +    MeshAgent,
      ChatGpt,
      DeviceCode,
-     ApiKey,
-     Bedrock,
+     OtherMethods,
+@@ -123,6 +130,18 @@ impl SignInOption {
+     }
  }
  
 +#[derive(Clone)]
@@ -5114,7 +5616,7 @@ index 29022d5..c3762cc 100644
  const API_KEY_DISABLED_MESSAGE: &str = "API key login is disabled.";
  pub(super) fn onboarding_request_id() -> codex_app_server_protocol::RequestId {
      codex_app_server_protocol::RequestId::String(Uuid::new_v4().to_string())
-@@ -189,6 +208,10 @@ impl KeyboardHandler for AuthModeWidget {
+@@ -222,6 +241,10 @@ impl KeyboardHandler for AuthModeWidget {
              return;
          }
  
@@ -5125,23 +5627,23 @@ index 29022d5..c3762cc 100644
          if keys::MOVE_UP.is_pressed(key_event) {
              self.move_highlight(/*delta*/ -1);
              return;
-@@ -219,6 +242,7 @@ impl KeyboardHandler for AuthModeWidget {
+@@ -258,6 +281,7 @@ impl KeyboardHandler for AuthModeWidget {
                  SignInState::PickMode => {
-                     self.handle_sign_in_option(self.highlighted_mode);
+                     self.activate_highlighted_mode(key_event);
                  }
 +                SignInState::MeshAgentSuccess => {}
                  SignInState::ChatGptSuccessMessage => {
                      *self.sign_in_state.write().unwrap() = SignInState::ChatGptSuccess;
                  }
-@@ -262,6 +286,7 @@ pub(crate) struct AuthModeWidget {
-     pub bedrock_setup_enabled: bool,
+@@ -322,6 +346,7 @@ pub(crate) struct AuthModeWidget {
+     pub(super) gateway: Option<GatewayStep>,
      pub animations_enabled: bool,
      pub animations_suppressed: Cell<bool>,
 +    pub meshagent_login: bool,
  }
  
  impl AuthModeWidget {
-@@ -272,13 +297,16 @@ impl AuthModeWidget {
+@@ -332,13 +357,16 @@ impl AuthModeWidget {
      pub(crate) fn should_suppress_animations(&self) -> bool {
          matches!(
              &*self.sign_in_state.read().unwrap(),
@@ -5159,35 +5661,25 @@ index 29022d5..c3762cc 100644
              SignInState::ChatGptContinueInBrowser(state) => {
                  let request_handle = self.app_server_request_handle.clone();
                  let login_id = state.login_id.clone();
-@@ -350,6 +378,9 @@ impl AuthModeWidget {
+@@ -418,6 +446,9 @@ impl AuthModeWidget {
      }
  
      fn displayed_sign_in_options(&self) -> Vec<SignInOption> {
 +        if self.meshagent_login {
 +            return vec![SignInOption::MeshAgent];
 +        }
-         let mut options = vec![SignInOption::ChatGpt];
-         if self.is_chatgpt_login_allowed() {
-             options.push(SignInOption::DeviceCode);
-@@ -364,6 +395,9 @@ impl AuthModeWidget {
-     }
- 
-     fn selectable_sign_in_options(&self) -> Vec<SignInOption> {
-+        if self.meshagent_login {
-+            return vec![SignInOption::MeshAgent];
-+        }
-         let mut options = Vec::new();
-         if self.is_chatgpt_login_allowed() {
-             options.push(SignInOption::ChatGpt);
-@@ -402,6 +436,7 @@ impl AuthModeWidget {
- 
-     fn handle_sign_in_option(&mut self, option: SignInOption) {
-         match option {
+         if self.highlighted_mode.is_alternative() {
+             let mut options = vec![SignInOption::ApiKey];
+             if self.bedrock_setup_enabled {
+@@ -498,6 +529,7 @@ impl AuthModeWidget {
+                 self.highlighted_mode = SignInOption::ApiKey;
+                 self.set_error(/*message*/ None);
+             }
 +            SignInOption::MeshAgent => self.start_meshagent_login(),
              SignInOption::ChatGpt => {
                  if self.is_chatgpt_login_allowed() {
                      self.start_chatgpt_login();
-@@ -430,14 +465,23 @@ impl AuthModeWidget {
+@@ -542,14 +574,23 @@ impl AuthModeWidget {
      }
  
      fn disallow_api_login(&mut self) {
@@ -5203,20 +5695,20 @@ index 29022d5..c3762cc 100644
      }
  
      fn render_pick_mode(&self, area: Rect, buf: &mut Buffer) {
--        let mut lines: Vec<Line> = if self.bedrock_setup_enabled {
+-        let mut lines: Vec<Line> = if self.highlighted_mode.is_alternative() {
 +        let mut lines: Vec<Line> = if self.meshagent_login {
 +            vec![
 +                "  Sign in with MeshAgent to use Codex with your organization.".into(),
 +                "".into(),
 +            ]
-+        } else if self.bedrock_setup_enabled {
-             vec!["  Choose how you want to use Codex.".into(), "".into()]
-         } else {
-             vec![
-@@ -491,6 +535,14 @@ impl AuthModeWidget {
- 
-         for (idx, option) in self.displayed_sign_in_options().into_iter().enumerate() {
-             match option {
++        } else if self.highlighted_mode.is_alternative() {
+             vec!["  Sign in another way".into(), "".into()]
+         } else if self.bedrock_setup_enabled || self.gcp_setup_enabled || self.gateway_setup_enabled
+         {
+@@ -624,6 +665,14 @@ impl AuthModeWidget {
+                         },
+                     ));
+                 }
 +                SignInOption::MeshAgent => {
 +                    lines.extend(create_mode_item(
 +                        idx,
@@ -5228,7 +5720,7 @@ index 29022d5..c3762cc 100644
                  SignInOption::ChatGpt => {
                      lines.extend(create_mode_item(
                          idx,
-@@ -618,6 +670,70 @@ impl AuthModeWidget {
+@@ -779,6 +828,70 @@ impl AuthModeWidget {
          }
      }
  
@@ -5299,7 +5791,7 @@ index 29022d5..c3762cc 100644
      fn render_chatgpt_success_message(&self, area: Rect, buf: &mut Buffer) {
          let mut docs_line =
              HyperlinkLine::new(Line::from("  Learn about permissions and approvals in the ").dim());
-@@ -992,6 +1108,94 @@ impl AuthModeWidget {
+@@ -1155,6 +1268,94 @@ impl AuthModeWidget {
          headless_chatgpt_login::start_headless_chatgpt_login(self);
      }
  
@@ -5394,7 +5886,7 @@ index 29022d5..c3762cc 100644
      pub(crate) fn on_account_login_completed(
          &mut self,
          notification: AccountLoginCompletedNotification,
-@@ -1046,12 +1250,15 @@ impl StepStateProvider for AuthModeWidget {
+@@ -1209,6 +1410,8 @@ impl StepStateProvider for AuthModeWidget {
          let sign_in_state = self.sign_in_state.read().unwrap();
          match &*sign_in_state {
              SignInState::PickMode
@@ -5403,15 +5895,17 @@ index 29022d5..c3762cc 100644
              | SignInState::ApiKeyEntry(_)
              | SignInState::ChatGptContinueInBrowser(_)
              | SignInState::ChatGptDeviceCode(_)
-             | SignInState::ChatGptSuccessMessage
-             | SignInState::Bedrock(_) => StepState::InProgress,
+@@ -1217,7 +1420,8 @@ impl StepStateProvider for AuthModeWidget {
+             | SignInState::Gcp(_)
+             | SignInState::GatewayOAuth { .. }
+             | SignInState::GatewayOAuthFailed { .. } => StepState::InProgress,
 -            SignInState::ChatGptSuccess
 +            SignInState::MeshAgentSuccess
 +            | SignInState::ChatGptSuccess
              | SignInState::ApiKeyConfigured
-             | SignInState::BedrockConfigured => StepState::Complete,
-         }
-@@ -1065,6 +1272,15 @@ impl WidgetRef for AuthModeWidget {
+             | SignInState::BedrockConfigured
+             | SignInState::GcpConfigured
+@@ -1238,6 +1442,15 @@ impl WidgetRef for AuthModeWidget {
              SignInState::PickMode => {
                  self.render_pick_mode(area, buf);
              }
@@ -5427,15 +5921,15 @@ index 29022d5..c3762cc 100644
              SignInState::ChatGptContinueInBrowser(state) => {
                  self.render_continue_in_browser(area, buf, state);
              }
-@@ -1273,6 +1489,7 @@ mod tests {
-             bedrock_setup_enabled: false,
+@@ -1494,6 +1707,7 @@ mod tests {
+             gateway: None,
              animations_enabled: true,
              animations_suppressed: std::cell::Cell::new(false),
 +            meshagent_login: false,
          };
          (widget, codex_home)
      }
-@@ -1357,6 +1574,42 @@ mod tests {
+@@ -1612,6 +1826,43 @@ mod tests {
          );
      }
  
@@ -5472,13 +5966,14 @@ index 29022d5..c3762cc 100644
 +             Use your MeshAgent account and project
 +
 +          Press enter to continue
++          Press esc to go back
 +        "###);
 +    }
 +
      #[tokio::test]
      async fn saving_api_key_is_blocked_when_chatgpt_forced() {
          let (mut widget, _tmp) = widget_forced_chatgpt().await;
-@@ -1600,6 +1853,43 @@ mod tests {
+@@ -1855,6 +2106,43 @@ mod tests {
          ));
      }
  
@@ -5522,19 +6017,39 @@ index 29022d5..c3762cc 100644
      #[test]
      fn mark_url_hyperlink_wraps_cyan_underlined_cells() {
          let url = "https://example.com";
+diff --git a/codex-rs/tui/src/onboarding/gateway_login.rs b/codex-rs/tui/src/onboarding/gateway_login.rs
+index cea92c34..53f876e7 100644
+--- a/codex-rs/tui/src/onboarding/gateway_login.rs
++++ b/codex-rs/tui/src/onboarding/gateway_login.rs
+@@ -48,6 +48,7 @@ pub(crate) async fn authenticate_gateway(
+             tui,
+             OnboardingScreenArgs {
+                 show_login_screen: true,
++                meshagent_login: false,
+                 gateway_setup_enabled: false,
+                 gcp_setup_enabled: false,
+                 bedrock_setup_enabled: false,
 diff --git a/codex-rs/tui/src/onboarding/onboarding_screen.rs b/codex-rs/tui/src/onboarding/onboarding_screen.rs
-index 0ec1006..58ec8f5 100644
+index e2402944..cb23b86b 100644
 --- a/codex-rs/tui/src/onboarding/onboarding_screen.rs
 +++ b/codex-rs/tui/src/onboarding/onboarding_screen.rs
-@@ -138,6 +138,7 @@ impl OnboardingScreen {
-             .as_ref()
-             .map(|project| project.trust_target.to_string_lossy().into_owned());
-         let auth_config = config.auth_config();
-+        let meshagent_login = config.model_provider.is_meshagent();
-         let mut steps: Vec<Step> = Vec::new();
-         steps.push(Step::Welcome(WelcomeWidget::new(
-             !matches!(login_status, LoginStatus::NotAuthenticated),
-@@ -161,12 +162,13 @@ impl OnboardingScreen {
+@@ -109,6 +109,7 @@ pub(crate) struct OnboardingScreenArgs {
+     pub show_trust_screen: bool,
+     pub remote_project_trust: Option<RemoteProjectTrust>,
+     pub show_login_screen: bool,
++    pub meshagent_login: bool,
+     pub bedrock_setup_enabled: bool,
+     pub gcp_setup_enabled: bool,
+     pub gateway_setup_enabled: bool,
+@@ -140,6 +141,7 @@ impl OnboardingScreen {
+             show_trust_screen,
+             remote_project_trust,
+             show_login_screen,
++            meshagent_login,
+             bedrock_setup_enabled,
+             gcp_setup_enabled,
+             gateway_setup_enabled,
+@@ -177,12 +179,13 @@ impl OnboardingScreen {
          #[cfg(not(target_os = "windows"))]
          let show_windows_create_sandbox_hint = false;
          if show_login_screen {
@@ -5542,19 +6057,19 @@ index 0ec1006..58ec8f5 100644
 -                if auth_config.is_login_method_allowed(ForcedLoginMethod::Chatgpt) {
 -                    SignInOption::ChatGpt
 -                } else {
--                    SignInOption::ApiKey
+-                    SignInOption::OtherMethods
 -                };
 +            let highlighted_mode = if meshagent_login {
 +                SignInOption::MeshAgent
 +            } else if auth_config.is_login_method_allowed(ForcedLoginMethod::Chatgpt) {
 +                SignInOption::ChatGpt
 +            } else {
-+                SignInOption::ApiKey
++                SignInOption::OtherMethods
 +            };
              if let Some(app_server_request_handle) = app_server_request_handle {
                  steps.push(Step::Auth(AuthModeWidget {
                      request_frame: tui.frame_requester(),
-@@ -181,6 +183,7 @@ impl OnboardingScreen {
+@@ -201,6 +204,7 @@ impl OnboardingScreen {
                      animations_enabled: local_settings.tui.animations
                          && local_settings.tui.effects.shimmer,
                      animations_suppressed: std::cell::Cell::new(false),
@@ -5563,7 +6078,7 @@ index 0ec1006..58ec8f5 100644
              } else {
                  tracing::warn!("skipping onboarding login step without app-server request handle");
 diff --git a/codex-rs/tui/src/session_start_tests.rs b/codex-rs/tui/src/session_start_tests.rs
-index 42666f5..95c72e9 100644
+index a190eb0d..6945e501 100644
 --- a/codex-rs/tui/src/session_start_tests.rs
 +++ b/codex-rs/tui/src/session_start_tests.rs
 @@ -44,6 +44,10 @@ async fn archived_session_requires_confirmation_before_resume_or_fork() -> Resul
@@ -5578,26 +6093,26 @@ index 42666f5..95c72e9 100644
              .codex_home(codex_home.path().to_path_buf())
              .loader_overrides(LoaderOverrides::without_managed_config_for_tests())
 diff --git a/codex-rs/tui/src/slash_command.rs b/codex-rs/tui/src/slash_command.rs
-index 301de2e..434396d 100644
+index 239a121e..41428813 100644
 --- a/codex-rs/tui/src/slash_command.rs
 +++ b/codex-rs/tui/src/slash_command.rs
-@@ -13,6 +13,7 @@ pub enum SlashCommand {
-     // DO NOT ALPHA-SORT! Enum order is presentation order in the popup, so
-     // more frequently used commands should be listed first.
+@@ -15,6 +15,7 @@ pub enum SlashCommand {
      Model,
+     Presets,
+     Daybreak,
 +    Project,
      Ide,
      Permissions,
      Keymap,
-@@ -129,6 +130,7 @@ impl SlashCommand {
-             SlashCommand::MemoryDrop => "DO NOT USE",
-             SlashCommand::MemoryUpdate => "DO NOT USE",
+@@ -138,6 +139,7 @@ impl SlashCommand {
              SlashCommand::Model => "choose what model and reasoning effort to use",
+             SlashCommand::Presets => "run or save reusable prompts and slash commands",
+             SlashCommand::Daybreak => "turn Daybreak on or off",
 +            SlashCommand::Project => "choose the active MeshAgent project",
              SlashCommand::Ide => {
                  "include current selection, open files, and other context from your IDE"
              }
-@@ -255,6 +257,7 @@ impl SlashCommand {
+@@ -280,6 +282,7 @@ impl SlashCommand {
              | SlashCommand::Memories
              | SlashCommand::Import
              | SlashCommand::Review
@@ -5605,7 +6120,7 @@ index 301de2e..434396d 100644
              | SlashCommand::Plan
              | SlashCommand::Cd
              | SlashCommand::Clear
-@@ -353,6 +356,13 @@ mod tests {
+@@ -382,6 +385,13 @@ mod tests {
          assert!(SlashCommand::Raw.available_in_side_conversation());
          assert!(SlashCommand::Raw.supports_inline_args());
          assert!(SlashCommand::App.available_during_task());
@@ -5619,11 +6134,26 @@ index 301de2e..434396d 100644
      }
  
      #[test]
+diff --git a/codex-rs/tui/src/startup_draft_tests.rs b/codex-rs/tui/src/startup_draft_tests.rs
+index f0c3d2ff..c2ae14e1 100644
+--- a/codex-rs/tui/src/startup_draft_tests.rs
++++ b/codex-rs/tui/src/startup_draft_tests.rs
+@@ -971,7 +971,9 @@ async fn startup_draft_waits_for_onboarding_before_accepting_input() {
+         codex_home.path(),
+         Ok(system_config_path),
+         || Ok(false),
+-        |name| (name == "MESHAGENT_CODEX_HOME").then(|| codex_home.path().as_os_str().to_os_string()),
++        |name| {
++            (name == "MESHAGENT_CODEX_HOME").then(|| codex_home.path().as_os_str().to_os_string())
++        },
+     ) {
+         StartupDraftInitialScreen::Onboarding
+     } else {
 diff --git a/codex-rs/tui/src/status/tests.rs b/codex-rs/tui/src/status/tests.rs
-index d2016ca..6d880f9 100644
+index 4ba419cd..db6c7ffa 100644
 --- a/codex-rs/tui/src/status/tests.rs
 +++ b/codex-rs/tui/src/status/tests.rs
-@@ -135,6 +135,10 @@ fn app_server_workspace_write_profile(network_enabled: bool) -> PermissionProfil
+@@ -136,6 +136,10 @@ fn app_server_workspace_write_profile(network_enabled: bool) -> PermissionProfil
  async fn test_config(temp_home: &TempDir) -> Config {
      let mut config = ConfigBuilder::default()
          .codex_home(temp_home.path().to_path_buf())
@@ -5634,7 +6164,7 @@ index d2016ca..6d880f9 100644
          .loader_overrides(LoaderOverrides::without_managed_config_for_tests())
          .build()
          .await
-@@ -364,7 +368,10 @@ async fn status_snapshot_shows_chatgpt_plan_without_email() {
+@@ -357,7 +361,10 @@ async fn status_snapshot_shows_chatgpt_plan_without_email() {
          .await;
      std::fs::write(
          &profile_path,
@@ -5647,7 +6177,7 @@ index d2016ca..6d880f9 100644
      .expect("configure local ChatGPT fixture");
      let mut config = test_config(&temp_home).await;
 diff --git a/codex-rs/tui/src/updates.rs b/codex-rs/tui/src/updates.rs
-index 9bbdf31..1a54788 100644
+index 9bbdf310..1a547888 100644
 --- a/codex-rs/tui/src/updates.rs
 +++ b/codex-rs/tui/src/updates.rs
 @@ -22,10 +22,15 @@ use std::path::Path;
@@ -5679,34 +6209,8 @@ index 9bbdf31..1a54788 100644
          return None;
      }
  
-diff --git a/codex-rs/tui/tests/suite/external_editor_tests.rs b/codex-rs/tui/tests/suite/external_editor_tests.rs
-index 8b58e62..dc13d05 100644
---- a/codex-rs/tui/tests/suite/external_editor_tests.rs
-+++ b/codex-rs/tui/tests/suite/external_editor_tests.rs
-@@ -69,7 +69,7 @@ fn external_editors_keep_the_screen_and_return_the_draft() -> Result<()> {
-             terminal.wait_for_screen("Save and close external editor to continue.")?;
-             ensure!(terminal.screen_contains("initial draft"));
-             if fullscreen {
--                ensure!(terminal.screen_contains("OpenAI Codex"));
-+                ensure!(terminal.screen_contains("MeshAgent Codex"));
-                 ensure!(terminal.screen_contains("GPT-5.6-Terra"));
-             }
-             ensure!(
-diff --git a/codex-rs/tui/tests/suite/provider_defaults.rs b/codex-rs/tui/tests/suite/provider_defaults.rs
-index 3ae9c85..d787a82 100644
---- a/codex-rs/tui/tests/suite/provider_defaults.rs
-+++ b/codex-rs/tui/tests/suite/provider_defaults.rs
-@@ -52,7 +52,7 @@ async fn history_lookup_uses_server_provider_with_local_and_embedded_servers() -
-                     "-c",
-                     "model_provider=\"server-provider\"",
-                 ])
--                .env("CODEX_HOME", home.path())
-+                .env("MESHAGENT_CODEX_HOME", home.path())
-                 .stdin(Stdio::null())
-                 .stdout(Stdio::null())
-                 .stderr(Stdio::inherit())
 diff --git a/codex-rs/tui/tests/suite/snapshots/all__suite__focus_palette__daemon_auto_start_failure.snap b/codex-rs/tui/tests/suite/snapshots/all__suite__focus_palette__daemon_auto_start_failure.snap
-index 0d40a84..360d1ff 100644
+index bcc1ddc3..360d1ffa 100644
 --- a/codex-rs/tui/tests/suite/snapshots/all__suite__focus_palette__daemon_auto_start_failure.snap
 +++ b/codex-rs/tui/tests/suite/snapshots/all__suite__focus_palette__daemon_auto_start_failure.snap
 @@ -1,7 +1,6 @@
@@ -5715,6 +6219,6 @@ index 0d40a84..360d1ff 100644
 -assertion_line: 484
  expression: failure.trim()
  ---
--Error: daemon executable not found at [CODEX_HOME]/packages/app-server-daemon/current/bin/codex; repair the existing installation, or run `codex app-server daemon start` to install a missing daemon
+-Error: daemon executable not found at [CODEX_HOME]/packages/app-server-daemon/current/bin/codex; run `codex app-server daemon update --from-cli` from a complete CLI package to repair and pin the daemon
 +Error: managed MeshAgent Codex install not found at [CODEX_HOME]/packages/standalone/current/codex; install it with the MeshAgent Codex distribution helper, then rerun the command
  To work without the background server, rerun the same command with --no-daemon (including resume or fork and its arguments).

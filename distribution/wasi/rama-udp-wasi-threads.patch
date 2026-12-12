@@ -1,0 +1,41 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index c6d7ad3..47cdde9 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -22,7 +22,9 @@
+ )]
+ 
+ mod socket;
+-pub use socket::{UdpSocket, bind_udp, bind_udp_with_address, bind_udp_with_socket};
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++pub use socket::bind_udp_with_socket;
++pub use socket::{UdpSocket, bind_udp, bind_udp_with_address};
+ 
+ #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+ pub use socket::bind_udp_with_device;
+diff --git a/src/socket.rs b/src/socket.rs
+index bfd9218..1b9a1fc 100644
+--- a/src/socket.rs
++++ b/src/socket.rs
+@@ -76,6 +76,13 @@ pub async fn bind_udp<I: TryInto<Interface, Error: Into<BoxError>>>(
+         Interface::Address(addr) => bind_udp_with_address(addr).await,
+         #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+         Interface::Device(name) => bind_udp_with_device(name).await,
++        #[cfg(all(target_os = "wasi", target_env = "p1"))]
++        Interface::Socket(_) => Err(std::io::Error::new(
++            std::io::ErrorKind::Unsupported,
++            "custom raw UDP options are unavailable in the Flocker namespace",
++        )
++        .into()),
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+         Interface::Socket(opts) => {
+             let socket = opts
+                 .try_build_socket()
+@@ -85,6 +92,7 @@ pub async fn bind_udp<I: TryInto<Interface, Error: Into<BoxError>>>(
+     }
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ fn bind_socket_internal(socket: rama_net::socket::core::Socket) -> Result<UdpSocket, BoxError> {
+     let socket = std::net::UdpSocket::from(socket);
+     socket

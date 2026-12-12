@@ -1,0 +1,49 @@
+diff --git a/build.rs b/build.rs
+index 3c5036a..650ed10 100644
+--- a/build.rs
++++ b/build.rs
+@@ -295,9 +295,18 @@ mod build_bundled {
+         if !win_target() {
+             cfg.flag("-DHAVE_LOCALTIME_R");
+         }
+-        if env::var("TARGET").is_ok_and(|v| v.starts_with("wasm32-wasi")) {
++        let target = env::var("TARGET").unwrap_or_default();
++        if target.starts_with("wasm32-wasi") {
++            let threaded = target == "wasm32-wasip1-threads";
++            if threaded {
++                cfg.flag("-DSQLITE_FLOCKER_WASI_THREADS");
++            }
+             cfg.flag("-USQLITE_THREADSAFE")
+-                .flag("-DSQLITE_THREADSAFE=0")
++                .flag(if threaded {
++                    "-DSQLITE_THREADSAFE=1"
++                } else {
++                    "-DSQLITE_THREADSAFE=0"
++                })
+                 // https://github.com/rust-lang/rust/issues/74393
+                 .flag("-DLONGDOUBLE_TYPE=double")
+                 .flag("-D_WASI_EMULATED_MMAN")
+diff --git a/sqlite3/sqlite3.c b/sqlite3/sqlite3.c
+index ac75490..9e70b8e 100644
+--- a/sqlite3/sqlite3.c
++++ b/sqlite3/sqlite3.c
+@@ -41061,6 +41061,19 @@ static pid_t randomnessPid = 0;
+ ** which always has the same well-defined interface.
+ */
+ static int posixOpen(const char *zFile, int flags, int mode){
++#if defined(SQLITE_FLOCKER_WASI_THREADS)
++  /* Flocker's Preview 1 create follows Plan 9 truncation semantics.
++  ** Open existing files normally and use exclusive creation for new ones. */
++  if( (flags & (O_CREAT|O_EXCL|O_TRUNC))==O_CREAT ){
++    int fd;
++    do {
++      fd = open(zFile, flags & ~O_CREAT, mode);
++      if( fd>=0 || errno!=ENOENT ) return fd;
++      fd = open(zFile, flags | O_EXCL, mode);
++    }while( fd<0 && errno==EEXIST );
++    return fd;
++  }
++#endif
+   return open(zFile, flags, mode);
+ }
+ 

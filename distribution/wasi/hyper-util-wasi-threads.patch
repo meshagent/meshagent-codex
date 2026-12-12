@@ -1,0 +1,183 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index cbb578c..b400049 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -191,11 +191,6 @@ optional = true
+ [dependencies.pin-project-lite]
+ version = "0.2.4"
+ 
+-[dependencies.socket2]
+-version = ">=0.5.9, <0.7"
+-features = ["all"]
+-optional = true
+-
+ [dependencies.tokio]
+ version = "1"
+ optional = true
+@@ -257,3 +252,8 @@ optional = true
+ [target."cfg(windows)".dependencies.windows-registry]
+ version = ">=0.3, <0.7"
+ optional = true
++
++[target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies.socket2]
++version = ">=0.5.9, <0.7"
++features = ["all"]
++optional = true
+diff --git a/src/client/legacy/connect/dns.rs b/src/client/legacy/connect/dns.rs
+index 13beb54..6f17813 100644
+--- a/src/client/legacy/connect/dns.rs
++++ b/src/client/legacy/connect/dns.rs
+@@ -22,7 +22,9 @@
+ //! ```
+ use std::error::Error;
+ use std::future::Future;
+-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, ToSocketAddrs};
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++use std::net::ToSocketAddrs;
++use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
+ use std::pin::Pin;
+ use std::str::FromStr;
+ use std::task::{self, Poll};
+@@ -117,9 +119,16 @@ impl Service<Name> for GaiResolver {
+ 
+     fn call(&mut self, name: Name) -> Self::Future {
+         let blocking = tokio::task::spawn_blocking(move || {
+-            (&*name.host, 0)
+-                .to_socket_addrs()
+-                .map(|i| SocketAddrs { iter: i })
++            #[cfg(all(target_os = "wasi", target_env = "p1"))]
++            {
++                super::flocker_network::lookup(&name.host).map(SocketAddrs::new)
++            }
++            #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++            {
++                (&*name.host, 0)
++                    .to_socket_addrs()
++                    .map(|i| SocketAddrs { iter: i })
++            }
+         });
+ 
+         GaiFuture { inner: blocking }
+diff --git a/src/client/legacy/connect/flocker_network.rs b/src/client/legacy/connect/flocker_network.rs
+new file mode 100644
+index 0000000..8ffe25b
+--- /dev/null
++++ b/src/client/legacy/connect/flocker_network.rs
+@@ -0,0 +1 @@
++pub(super) use tokio::net::flocker::{ConnectOptions, connect, lookup};
+diff --git a/src/client/legacy/connect/http.rs b/src/client/legacy/connect/http.rs
+index 00d6566..e46e602 100644
+--- a/src/client/legacy/connect/http.rs
++++ b/src/client/legacy/connect/http.rs
+@@ -12,8 +12,11 @@ use std::time::Duration;
+ use futures_util::future::Either;
+ use http::uri::{Scheme, Uri};
+ use pin_project_lite::pin_project;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use socket2::TcpKeepalive;
+-use tokio::net::{TcpSocket, TcpStream};
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++use tokio::net::TcpSocket;
++use tokio::net::TcpStream;
+ use tokio::time::Sleep;
+ use tracing::{debug, trace, warn};
+ 
+@@ -99,6 +102,7 @@ struct TcpKeepaliveConfig {
+     retries: Option<u32>,
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ impl TcpKeepaliveConfig {
+     /// Converts into a `socket2::TcpKeealive` if there is any keep alive configuration.
+     fn into_tcpkeepalive(self) -> Option<TcpKeepalive> {
+@@ -557,6 +561,7 @@ where
+ 
+         let sock = c.connect().await?;
+ 
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+         if let Err(e) = sock.set_nodelay(config.nodelay) {
+             warn!("tcp set_nodelay error: {}", e);
+         }
+@@ -791,6 +796,7 @@ impl ConnectingTcpRemote {
+     }
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ fn bind_local_address(
+     socket: &socket2::Socket,
+     dst_addr: &SocketAddr,
+@@ -819,6 +825,7 @@ fn bind_local_address(
+     Ok(())
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ fn connect(
+     addr: &SocketAddr,
+     config: &Config,
+@@ -948,6 +955,49 @@ fn connect(
+     })
+ }
+ 
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++fn connect(
++    addr: &SocketAddr,
++    config: &Config,
++    connect_timeout: Option<Duration>,
++) -> Result<impl Future<Output = Result<TcpStream, ConnectError>>, ConnectError> {
++    use super::flocker_network::{self, ConnectOptions};
++
++    let local_address = match addr {
++        SocketAddr::V4(_) => config.local_address_ipv4.map(IpAddr::V4),
++        SocketAddr::V6(_) => config.local_address_ipv6.map(IpAddr::V6),
++    }
++    .map(|address| SocketAddr::new(address, 0));
++    if config.send_buffer_size.is_some() || config.recv_buffer_size.is_some() {
++        warn!("TCP buffer size configuration is unavailable through the Flocker network device");
++    }
++    let keepalive = config.tcp_keepalive_config;
++    if keepalive.time.is_some() || keepalive.interval.is_some() || keepalive.retries.is_some() {
++        warn!("Flocker TCP keepalive uses the provider's timing settings");
++    }
++    let connect = flocker_network::connect(
++        *addr,
++        ConnectOptions {
++            local_address,
++            nodelay: config.nodelay,
++            reuse_address: config.reuse_address,
++            keepalive: keepalive.time.is_some()
++                || keepalive.interval.is_some()
++                || keepalive.retries.is_some(),
++        },
++    );
++    Ok(async move {
++        match connect_timeout {
++            Some(duration) => tokio::time::timeout(duration, connect)
++                .await
++                .map_err(|error| io::Error::new(io::ErrorKind::TimedOut, error))
++                .and_then(|connected| connected),
++            None => connect.await,
++        }
++        .map_err(ConnectError::m("tcp connect error"))
++    })
++}
++
+ impl ConnectingTcp<'_> {
+     async fn connect(mut self) -> Result<TcpStream, ConnectError> {
+         match self.fallback {
+diff --git a/src/client/legacy/connect/mod.rs b/src/client/legacy/connect/mod.rs
+index 90a9767..1d48907 100644
+--- a/src/client/legacy/connect/mod.rs
++++ b/src/client/legacy/connect/mod.rs
+@@ -75,9 +75,11 @@ use ::http::Extensions;
+ #[cfg(feature = "tokio")]
+ pub use self::http::{HttpConnector, HttpInfo};
+ 
+-#[cfg(feature = "tokio")]
+ pub mod dns;
+ #[cfg(feature = "tokio")]
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++mod flocker_network;
++#[cfg(feature = "tokio")]
+ mod http;
+ 
+ pub mod proxy;

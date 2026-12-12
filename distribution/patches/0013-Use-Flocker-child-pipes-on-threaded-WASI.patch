@@ -1,0 +1,486 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Thu, 10 Dec 2026 18:30:26 -0800
+Subject: [PATCH] Use Flocker child pipes on threaded WASI
+
+Open process conversations in the guest, and keep every I/O file
+on the WASI worker that opened it. Preserve the existing bounded
+pipe interface and handle cleanup in the owning conversation.
+
+---
+ codex-rs/utils/pty/src/lib.rs             |   6 +
+ codex-rs/utils/pty/src/pipe_wasi.rs       | 213 ++++++++++++++++++++++++++++++
+ codex-rs/utils/pty/src/pipe_wasi_tests.rs |  96 ++++++++++++++
+ codex-rs/utils/pty/src/plan9_process.rs   | 126 ++++++++++++++++++
+ 4 files changed, 441 insertions(+)
+diff --git a/codex-rs/utils/pty/src/lib.rs b/codex-rs/utils/pty/src/lib.rs
+index 8b0070f..24592cd 100644
+--- a/codex-rs/utils/pty/src/lib.rs
++++ b/codex-rs/utils/pty/src/lib.rs
+@@ -8,7 +8,13 @@ pub use child_command::ProcessMode;
+ pub use child_command::SpawnFallback;
+ #[cfg(target_os = "linux")]
+ mod linux_fds;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ pub mod pipe;
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++#[path = "pipe_wasi.rs"]
++pub mod pipe;
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++mod plan9_process;
+ mod process;
+ pub mod process_group;
+ pub mod pty;
+diff --git a/codex-rs/utils/pty/src/pipe_wasi.rs b/codex-rs/utils/pty/src/pipe_wasi.rs
+new file mode 100644
+index 0000000..5c62b50
+--- /dev/null
++++ b/codex-rs/utils/pty/src/pipe_wasi.rs
+@@ -0,0 +1,213 @@
++//! Piped child I/O through the FlockerOS process device.
++
++use std::collections::HashMap;
++use std::ffi::OsStr;
++use std::fs::File;
++use std::fs::OpenOptions;
++use std::io;
++use std::io::Read;
++use std::io::Write;
++use std::path::Path;
++use std::path::PathBuf;
++use std::sync::Arc;
++use std::sync::OnceLock;
++use std::thread;
++
++use anyhow::Result;
++use tokio::sync::mpsc;
++use tokio::sync::oneshot;
++use tokio::task::JoinHandle;
++
++use crate::plan9_process;
++use crate::plan9_process::Conversation;
++use crate::process::ChildTerminator;
++use crate::process::ProcessHandle;
++use crate::process::ProcessSignal;
++use crate::process::SpawnedProcess;
++use crate::process::unsupported_signal;
++
++impl ChildTerminator for Conversation {
++    fn signal(&mut self, signal: ProcessSignal) -> io::Result<()> {
++        Err(unsupported_signal(signal))
++    }
++
++    fn kill(&mut self) -> io::Result<()> {
++        self.close()
++    }
++}
++
++async fn read_output(path: PathBuf, output: mpsc::Sender<Vec<u8>>) -> Result<JoinHandle<()>> {
++    let (worker_output, mut received) = mpsc::channel(1);
++    let (opened, ready) = oneshot::channel();
++    thread::Builder::new().spawn(move || {
++        let mut file = match File::open(path) {
++            Ok(file) => {
++                let _ = opened.send(Ok(()));
++                file
++            }
++            Err(error) => {
++                let _ = opened.send(Err(error));
++                return;
++            }
++        };
++        let mut buffer = [0; 8192];
++        loop {
++            match file.read(&mut buffer) {
++                Ok(0) => break,
++                Ok(count) => {
++                    if worker_output
++                        .blocking_send(buffer[..count].to_vec())
++                        .is_err()
++                    {
++                        break;
++                    }
++                }
++                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
++                Err(_) => break,
++            }
++        }
++    })?;
++    ready.await??;
++    Ok(tokio::spawn(async move {
++        while let Some(bytes) = received.recv().await {
++            // A caller can drop one output while continuing to read the other.
++            let _ = output.send(bytes).await;
++        }
++    }))
++}
++
++async fn spawn_with_stdin(
++    program: &OsStr,
++    args: &[String],
++    cwd: &Path,
++    env: &HashMap<String, String>,
++    arg0: Option<String>,
++    inherited_fds: &[i32],
++    pipe_stdin: bool,
++) -> Result<SpawnedProcess> {
++    if !inherited_fds.is_empty() {
++        return Err(io::Error::new(
++            io::ErrorKind::Unsupported,
++            "descriptor inheritance is unavailable for WASI child processes",
++        )
++        .into());
++    }
++    let child = Conversation::launch(program, args, cwd, env, arg0.as_deref())?;
++    // Each Flocker WASI thread has its own descriptor table. Open, use and
++    // close a device file in the same worker throughout its lifetime.
++    let stdin_path = child.path("stdin");
++    let (writer_tx, mut writer_rx) = mpsc::channel::<Vec<u8>>(128);
++    let writer_handle = if pipe_stdin {
++        let (worker_input, mut input) = mpsc::channel::<Vec<u8>>(1);
++        let (opened, ready) = oneshot::channel();
++        thread::Builder::new().spawn(move || {
++            let mut stdin = match OpenOptions::new().write(true).open(stdin_path) {
++                Ok(file) => {
++                    let _ = opened.send(Ok(()));
++                    file
++                }
++                Err(error) => {
++                    let _ = opened.send(Err(error));
++                    return;
++                }
++            };
++            while let Some(bytes) = input.blocking_recv() {
++                if stdin.write_all(&bytes).is_err() {
++                    break;
++                }
++            }
++        })?;
++        ready.await??;
++        tokio::spawn(async move {
++            while let Some(bytes) = writer_rx.recv().await {
++                if worker_input.send(bytes).await.is_err() {
++                    break;
++                }
++            }
++        })
++    } else {
++        drop(OpenOptions::new().write(true).open(stdin_path)?);
++        drop(writer_rx);
++        tokio::spawn(async {})
++    };
++
++    let (stdout_tx, stdout_rx) = mpsc::channel(128);
++    let (stderr_tx, stderr_rx) = mpsc::channel(128);
++    let stdout_reader = read_output(child.path("stdout"), stdout_tx).await?;
++    let stderr_reader = read_output(child.path("stderr"), stderr_tx).await?;
++    let (worker_exit, waited) = oneshot::channel();
++    let wait_path = child.path("wait");
++    thread::Builder::new().spawn(move || {
++        let _ = worker_exit.send(File::open(wait_path).and_then(plan9_process::wait));
++    })?;
++    let (exit_tx, exit_rx) = oneshot::channel();
++    let exit_code = Arc::new(OnceLock::new());
++    let wait_exit_code = Arc::clone(&exit_code);
++    let wait_handle = tokio::spawn(async move {
++        let code = waited.await.ok().and_then(Result::ok).unwrap_or(-1);
++        let _ = wait_exit_code.set(code);
++        let _ = exit_tx.send(code);
++    });
++
++    let session = ProcessHandle::new(
++        writer_tx,
++        Box::new(child),
++        Some(stdout_reader),
++        Some(stderr_reader),
++        writer_handle,
++        wait_handle,
++        exit_code,
++        /*pty_handles*/ None,
++        /*resizer*/ None,
++    );
++    Ok(SpawnedProcess {
++        session,
++        stdout_rx,
++        stderr_rx,
++        exit_rx,
++    })
++}
++
++pub async fn spawn_process(
++    program: impl AsRef<OsStr>,
++    args: &[String],
++    cwd: &Path,
++    env: &HashMap<String, String>,
++    arg0: &Option<String>,
++    inherited_fds: &[i32],
++) -> Result<SpawnedProcess> {
++    spawn_with_stdin(
++        program.as_ref(),
++        args,
++        cwd,
++        env,
++        arg0.clone(),
++        inherited_fds,
++        true,
++    )
++    .await
++}
++
++pub async fn spawn_process_no_stdin(
++    program: impl AsRef<OsStr>,
++    args: &[String],
++    cwd: &Path,
++    env: &HashMap<String, String>,
++    arg0: &Option<String>,
++    inherited_fds: &[i32],
++) -> Result<SpawnedProcess> {
++    spawn_with_stdin(
++        program.as_ref(),
++        args,
++        cwd,
++        env,
++        arg0.clone(),
++        inherited_fds,
++        false,
++    )
++    .await
++}
++
++#[cfg(test)]
++#[path = "pipe_wasi_tests.rs"]
++mod tests;
+diff --git a/codex-rs/utils/pty/src/pipe_wasi_tests.rs b/codex-rs/utils/pty/src/pipe_wasi_tests.rs
+new file mode 100644
+index 0000000..4aad41b
+--- /dev/null
++++ b/codex-rs/utils/pty/src/pipe_wasi_tests.rs
+@@ -0,0 +1,96 @@
++use std::collections::HashMap;
++use std::path::Path;
++use std::time::Duration;
++use tokio::sync::mpsc;
++
++use super::spawn_process;
++use super::spawn_process_no_stdin;
++use crate::process::SpawnedProcess;
++
++async fn drain(mut receiver: mpsc::Receiver<Vec<u8>>) -> Vec<u8> {
++    let mut bytes = Vec::new();
++    while let Some(chunk) = receiver.recv().await {
++        bytes.extend_from_slice(&chunk);
++    }
++    bytes
++}
++
++#[tokio::test(flavor = "current_thread")]
++async fn child_pipes_cancel_and_reopen() -> anyhow::Result<()> {
++    tokio::time::timeout(Duration::from_secs(8), check()).await??;
++    Ok(())
++}
++
++async fn check() -> anyhow::Result<()> {
++    let cwd = Path::new("/");
++    let env = HashMap::from([("PATH".to_owned(), "/mnt/bin".to_owned())]);
++    let SpawnedProcess {
++        session,
++        stdout_rx,
++        stderr_rx,
++        exit_rx,
++    } = spawn_process(
++        "rc",
++        &[
++            "-c".into(),
++            "echo stdout-ok; echo stderr-ok >[1=2]; cat; exit failure".into(),
++        ],
++        cwd,
++        &env,
++        &None,
++        &[],
++    )
++    .await?;
++    session.writer_sender().send(b"stdin-ok\n".to_vec()).await?;
++    session.close_stdin();
++    let (stdout, stderr, exit) = tokio::join!(drain(stdout_rx), drain(stderr_rx), exit_rx);
++    assert_eq!(stdout, b"stdout-ok\nstdin-ok\n");
++    assert_eq!(stderr, b"stderr-ok\n");
++    assert_eq!(exit?, 255);
++    assert_eq!(session.exit_code(), Some(255));
++
++    let SpawnedProcess {
++        session,
++        mut stdout_rx,
++        stderr_rx,
++        exit_rx,
++    } = spawn_process(
++        "rc",
++        &["-c".into(), "echo ready; cat".into()],
++        cwd,
++        &env,
++        &None,
++        &[],
++    )
++    .await?;
++    assert_eq!(
++        stdout_rx.recv().await.as_deref(),
++        Some(b"ready\n".as_slice())
++    );
++    session.terminate();
++    let (stdout, stderr, exit) = tokio::join!(drain(stdout_rx), drain(stderr_rx), exit_rx);
++    assert!(stdout.is_empty());
++    assert!(stderr.is_empty());
++    assert_ne!(exit?, 0);
++
++    let SpawnedProcess {
++        session,
++        stdout_rx,
++        stderr_rx,
++        exit_rx,
++    } = spawn_process_no_stdin(
++        "rc",
++        &["-c".into(), "cat; echo after-close".into()],
++        cwd,
++        &env,
++        &None,
++        &[],
++    )
++    .await?;
++    let (stdout, stderr, exit) = tokio::join!(drain(stdout_rx), drain(stderr_rx), exit_rx);
++    assert_eq!(stdout, b"after-close\n");
++    assert!(stderr.is_empty());
++    assert_eq!(exit?, 0);
++    drop(session);
++    Ok(())
++}
+diff --git a/codex-rs/utils/pty/src/plan9_process.rs b/codex-rs/utils/pty/src/plan9_process.rs
+new file mode 100644
+index 0000000..4074e01
+--- /dev/null
++++ b/codex-rs/utils/pty/src/plan9_process.rs
+@@ -0,0 +1,126 @@
++//! File protocol for FlockerOS child processes, independent of the async runtime.
++
++use std::collections::HashMap;
++use std::ffi::OsStr;
++use std::fs::File;
++use std::fs::OpenOptions;
++use std::io;
++use std::io::Read;
++use std::io::Write;
++use std::path::Path;
++use std::path::PathBuf;
++
++const PROCESS_DIRECTORY: &str = "/dev/process";
++
++pub(crate) struct Conversation {
++    control: File,
++    path: PathBuf,
++    closed: bool,
++}
++
++impl Conversation {
++    pub(crate) fn launch(
++        program: &OsStr,
++        args: &[String],
++        cwd: &Path,
++        env: &HashMap<String, String>,
++        arg0: Option<&str>,
++    ) -> io::Result<Self> {
++        let executable = resolve_program(program, cwd, env.get("PATH").map(String::as_str))?;
++        let root = Path::new(PROCESS_DIRECTORY);
++        let mut control = OpenOptions::new()
++            .read(true)
++            .write(true)
++            .open(root.join("clone"))?;
++        let id: u32 = parse_record(&mut control)?;
++        let conversation = Self {
++            control,
++            path: root.join(id.to_string()),
++            closed: false,
++        };
++        conversation.stage("executable", executable.as_os_str().as_encoded_bytes())?;
++        conversation.stage("cwd", cwd.as_os_str().as_encoded_bytes())?;
++        if let Some(arg0) = arg0 {
++            conversation.stage("argv0", arg0.as_bytes())?;
++        }
++        for arg in args {
++            conversation.stage("argument", arg.as_bytes())?;
++        }
++        for (name, value) in env {
++            conversation.stage("environment", format!("{name}={value}").as_bytes())?;
++        }
++        // Completion is owned by the named wait file. The kernel does not
++        // also queue an ordinary parent-wait record for this child.
++        write_record(&conversation.control, b"start stdio pipe wait no env clear")?;
++        Ok(conversation)
++    }
++
++    fn stage(&self, field: &str, bytes: &[u8]) -> io::Result<()> {
++        let file = OpenOptions::new().write(true).open(self.path.join(field))?;
++        // Opening and closing an argument file alone stages an empty argument.
++        if bytes.is_empty() {
++            Ok(())
++        } else {
++            write_record(&file, bytes)
++        }
++    }
++
++    pub(crate) fn path(&self, field: &str) -> PathBuf {
++        self.path.join(field)
++    }
++
++    pub(crate) fn close(&mut self) -> io::Result<()> {
++        if !self.closed {
++            write_record(&self.control, b"close")?;
++            self.closed = true;
++        }
++        Ok(())
++    }
++}
++
++impl Drop for Conversation {
++    fn drop(&mut self) {
++        let _ = self.close();
++    }
++}
++
++pub(crate) fn wait(mut file: File) -> io::Result<i32> {
++    parse_record(&mut file)
++}
++
++fn parse_record<T: std::str::FromStr>(file: &mut File) -> io::Result<T> {
++    let mut record = [0; 32];
++    let length = file.read(&mut record)?;
++    std::str::from_utf8(&record[..length])
++        .ok()
++        .and_then(|value| value.trim().parse().ok())
++        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid process record"))
++}
++
++fn write_record(mut file: &File, bytes: &[u8]) -> io::Result<()> {
++    if file.write(bytes)? != bytes.len() {
++        return Err(io::Error::new(
++            io::ErrorKind::WriteZero,
++            "partial process-device write",
++        ));
++    }
++    Ok(())
++}
++
++fn resolve_program(program: &OsStr, cwd: &Path, path: Option<&str>) -> io::Result<PathBuf> {
++    if program.is_empty() {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidInput,
++            "missing program",
++        ));
++    }
++    let path_to_program = Path::new(program);
++    if program.as_encoded_bytes().contains(&b'/') {
++        return Ok(cwd.join(path_to_program));
++    }
++    let path = path.unwrap_or("/mnt/bin:/usr/local/bin:/usr/bin:/bin");
++    path.split(':')
++        .map(|directory| cwd.join(directory).join(path_to_program))
++        .find(|candidate| candidate.is_file())
++        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "guest program not found on PATH"))
++}

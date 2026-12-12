@@ -1,0 +1,512 @@
+From 20b1283e3d18e2f4d66ae5d3fcc0f0d0dabd784a Mon Sep 17 00:00:00 2001
+From: MeshAgent Codex Build <codex-build@meshagent.com>
+Date: Thu, 10 Dec 2026 20:46:17 -0800
+Subject: [PATCH] Route WASI processes and local sockets through Flocker
+
+---
+ codex-rs/uds/src/lib.rs                 | 31 ++++++++++
+ codex-rs/utils/pty/Cargo.toml           |  4 +-
+ codex-rs/utils/pty/src/child.rs         |  9 ++-
+ codex-rs/utils/pty/src/child_command.rs |  3 +
+ codex-rs/utils/pty/src/lib.rs           | 22 ++++++-
+ codex-rs/utils/pty/src/pipe_wasi.rs     | 28 +++++++--
+ codex-rs/utils/pty/src/plan9_process.rs | 39 +++++++++++--
+ codex-rs/utils/pty/src/process.rs       | 18 +++++-
+ codex-rs/utils/pty/src/pty.rs           | 17 +-----
+ codex-rs/utils/pty/src/pty_wasi.rs      | 78 +++++++++++++++++++++++++
+ 10 files changed, 214 insertions(+), 35 deletions(-)
+ create mode 100644 codex-rs/utils/pty/src/pty_wasi.rs
+
+diff --git a/codex-rs/uds/src/lib.rs b/codex-rs/uds/src/lib.rs
+index 5fecf77..42efbf8 100644
+--- a/codex-rs/uds/src/lib.rs
++++ b/codex-rs/uds/src/lib.rs
+@@ -98,6 +98,37 @@ impl AsyncWrite for UnixStream {
+     }
+ }
+ 
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++mod platform {
++    use std::io;
++    use std::path::Path;
++
++    pub(super) use tokio::net::flocker::local::UnixStream as Stream;
++    pub(super) use tokio::net::flocker::local::UnixListener as Listener;
++
++    pub(super) async fn prepare_private_socket_directory(path: &Path) -> io::Result<()> {
++        match std::fs::create_dir(path) {
++            Ok(()) => Ok(()),
++            Err(error) if error.kind() == io::ErrorKind::AlreadyExists
++                && std::fs::symlink_metadata(path)?.is_dir() => Ok(()),
++            Err(error) => Err(error),
++        }
++    }
++
++    pub(super) async fn bind_listener(path: &Path) -> io::Result<Listener> {
++        Listener::bind(path)
++    }
++
++    pub(super) async fn connect_stream(path: &Path) -> io::Result<Stream> {
++        Stream::connect(path)
++    }
++
++    pub(super) async fn is_stale_socket_path(path: &Path) -> io::Result<bool> {
++        // Private Flocker rendezvous names live only in the device namespace.
++        std::fs::symlink_metadata(path).map(|_| false)
++    }
++}
++
+ #[cfg(unix)]
+ mod platform {
+     use std::io;
+diff --git a/codex-rs/utils/pty/Cargo.toml b/codex-rs/utils/pty/Cargo.toml
+index de7e1d6..537f884 100644
+--- a/codex-rs/utils/pty/Cargo.toml
++++ b/codex-rs/utils/pty/Cargo.toml
+@@ -9,9 +9,11 @@ workspace = true
+ 
+ [dependencies]
+ anyhow = { workspace = true }
+-portable-pty = { workspace = true }
+ tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+ 
++[target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies]
++portable-pty = { workspace = true }
++
+ [dev-dependencies]
+ codex-utils-cargo-bin = { workspace = true }
+ ctor = { workspace = true }
+diff --git a/codex-rs/utils/pty/src/child.rs b/codex-rs/utils/pty/src/child.rs
+index dfb6ff2..fe17484 100644
+--- a/codex-rs/utils/pty/src/child.rs
++++ b/codex-rs/utils/pty/src/child.rs
+@@ -4,7 +4,10 @@
+ //! reaped, including when a wait is cancelled or the async runtime shuts down.
+ 
+ use std::io;
+-use std::process::ExitStatus;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++use std::process::{ExitStatus, Output};
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++use tokio::process::{ExitStatus, Output};
+ 
+ use tokio::io::AsyncReadExt;
+ use tokio::process::ChildStderr;
+@@ -70,7 +73,7 @@ impl Child {
+     }
+ 
+     /// Drain both output pipes while waiting, retaining the configured drop policy on cancellation.
+-    pub async fn wait_with_output(mut self) -> io::Result<std::process::Output> {
++    pub async fn wait_with_output(mut self) -> io::Result<Output> {
+         let mut stdout = self.stdout.take();
+         let mut stderr = self.stderr.take();
+         let mut output = Vec::new();
+@@ -94,7 +97,7 @@ impl Child {
+         // See https://github.com/tokio-rs/tokio/issues/4309.
+         drop(stdout);
+         drop(stderr);
+-        Ok(std::process::Output {
++        Ok(Output {
+             status,
+             stdout: output,
+             stderr: diagnostic,
+diff --git a/codex-rs/utils/pty/src/child_command.rs b/codex-rs/utils/pty/src/child_command.rs
+index db1602e..4c7dfdc 100644
+--- a/codex-rs/utils/pty/src/child_command.rs
++++ b/codex-rs/utils/pty/src/child_command.rs
+@@ -12,7 +12,10 @@ use std::ffi::OsStr;
+ use std::ffi::OsString;
+ use std::io;
+ use std::path::Path;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use std::process::Stdio as TokioStdio;
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++use tokio::process::Stdio as TokioStdio;
+ #[cfg(windows)]
+ use winapi::um::winbase::CREATE_NO_WINDOW;
+ 
+diff --git a/codex-rs/utils/pty/src/lib.rs b/codex-rs/utils/pty/src/lib.rs
+index 24592cd..6807f97 100644
+--- a/codex-rs/utils/pty/src/lib.rs
++++ b/codex-rs/utils/pty/src/lib.rs
+@@ -17,8 +17,28 @@ pub mod pipe;
+ mod plan9_process;
+ mod process;
+ pub mod process_group;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++pub mod pty;
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++#[path = "pty_wasi.rs"]
+ pub mod pty;
+-pub use pty::ChildFds;
++
++/// Extra descriptors accompanying a process launch.
++#[derive(Clone, Copy)]
++pub enum ChildFds<'a> {
++    /// Existing escalation sockets, with the legacy PTY I/O and status behavior.
++    Inherited(&'a [i32]),
++    /// Launch attachments, including CLOEXEC files, with ordinary PTY behavior.
++    Attached(&'a [i32]),
++}
++
++impl<'a> ChildFds<'a> {
++    pub fn as_slice(self) -> &'a [i32] {
++        match self {
++            Self::Inherited(fds) | Self::Attached(fds) => fds,
++        }
++    }
++}
+ #[cfg(test)]
+ mod tests;
+ #[cfg(unix)]
+diff --git a/codex-rs/utils/pty/src/pipe_wasi.rs b/codex-rs/utils/pty/src/pipe_wasi.rs
+index 5c62b50..b456314 100644
+--- a/codex-rs/utils/pty/src/pipe_wasi.rs
++++ b/codex-rs/utils/pty/src/pipe_wasi.rs
+@@ -23,6 +23,7 @@ use crate::plan9_process::Conversation;
+ use crate::process::ChildTerminator;
+ use crate::process::ProcessHandle;
+ use crate::process::ProcessSignal;
++use crate::process::ResizeFn;
+ use crate::process::SpawnedProcess;
+ use crate::process::unsupported_signal;
+ 
+@@ -95,7 +96,20 @@ async fn spawn_with_stdin(
+     let child = Conversation::launch(program, args, cwd, env, arg0.as_deref())?;
+     // Each Flocker WASI thread has its own descriptor table. Open, use and
+     // close a device file in the same worker throughout its lifetime.
+-    let stdin_path = child.path("stdin");
++    let stdin = child.path("stdin");
++    let stdout = child.path("stdout");
++    let stderr = child.path("stderr");
++    connect_child(child, stdin, stdout, Some(stderr), pipe_stdin, None).await
++}
++
++pub(crate) async fn connect_child(
++    child: Conversation,
++    stdin_path: PathBuf,
++    stdout_path: PathBuf,
++    stderr_path: Option<PathBuf>,
++    pipe_stdin: bool,
++    resizer: Option<ResizeFn>,
++) -> Result<SpawnedProcess> {
+     let (writer_tx, mut writer_rx) = mpsc::channel::<Vec<u8>>(128);
+     let writer_handle = if pipe_stdin {
+         let (worker_input, mut input) = mpsc::channel::<Vec<u8>>(1);
+@@ -133,8 +147,11 @@ async fn spawn_with_stdin(
+ 
+     let (stdout_tx, stdout_rx) = mpsc::channel(128);
+     let (stderr_tx, stderr_rx) = mpsc::channel(128);
+-    let stdout_reader = read_output(child.path("stdout"), stdout_tx).await?;
+-    let stderr_reader = read_output(child.path("stderr"), stderr_tx).await?;
++    let stdout_reader = read_output(stdout_path, stdout_tx).await?;
++    let stderr_reader = match stderr_path {
++        Some(path) => Some(read_output(path, stderr_tx).await?),
++        None => None,
++    };
+     let (worker_exit, waited) = oneshot::channel();
+     let wait_path = child.path("wait");
+     thread::Builder::new().spawn(move || {
+@@ -153,12 +170,11 @@ async fn spawn_with_stdin(
+         writer_tx,
+         Box::new(child),
+         Some(stdout_reader),
+-        Some(stderr_reader),
++        stderr_reader,
+         writer_handle,
+         wait_handle,
+         exit_code,
+-        /*pty_handles*/ None,
+-        /*resizer*/ None,
++        resizer,
+     );
+     Ok(SpawnedProcess {
+         session,
+diff --git a/codex-rs/utils/pty/src/plan9_process.rs b/codex-rs/utils/pty/src/plan9_process.rs
+index 4074e01..eb62ab3 100644
+--- a/codex-rs/utils/pty/src/plan9_process.rs
++++ b/codex-rs/utils/pty/src/plan9_process.rs
+@@ -25,6 +25,20 @@ impl Conversation {
+         cwd: &Path,
+         env: &HashMap<String, String>,
+         arg0: Option<&str>,
++    ) -> io::Result<Self> {
++        let conversation = Self::prepare(program, args, cwd, env, arg0)?;
++        // Completion is owned by the named wait file. The kernel does not
++        // also queue an ordinary parent-wait record for this child.
++        conversation.start(b"start stdio pipe wait no env clear")?;
++        Ok(conversation)
++    }
++
++    pub(crate) fn prepare(
++        program: &OsStr,
++        args: &[String],
++        cwd: &Path,
++        env: &HashMap<String, String>,
++        arg0: Option<&str>,
+     ) -> io::Result<Self> {
+         let executable = resolve_program(program, cwd, env.get("PATH").map(String::as_str))?;
+         let root = Path::new(PROCESS_DIRECTORY);
+@@ -49,12 +63,27 @@ impl Conversation {
+         for (name, value) in env {
+             conversation.stage("environment", format!("{name}={value}").as_bytes())?;
+         }
+-        // Completion is owned by the named wait file. The kernel does not
+-        // also queue an ordinary parent-wait record for this child.
+-        write_record(&conversation.control, b"start stdio pipe wait no env clear")?;
+         Ok(conversation)
+     }
+ 
++    pub(crate) fn start(&self, command: &[u8]) -> io::Result<()> {
++        write_record(&self.control, command)
++    }
++
++    pub(crate) fn open_descriptor(&self, fd: u8, mode: u8, path: &Path) -> io::Result<()> {
++        let path = path
++            .to_str()
++            .filter(|value| !value.contains('\0'))
++            .ok_or_else(|| {
++                io::Error::new(io::ErrorKind::InvalidInput, "invalid child descriptor path")
++            })?;
++        let quoted = path.replace('\'', "''");
++        self.stage(
++            "descriptor",
++            format!("open {fd} {mode} 0 0 0 0 '{quoted}'").as_bytes(),
++        )
++    }
++
+     fn stage(&self, field: &str, bytes: &[u8]) -> io::Result<()> {
+         let file = OpenOptions::new().write(true).open(self.path.join(field))?;
+         // Opening and closing an argument file alone stages an empty argument.
+@@ -88,7 +117,7 @@ pub(crate) fn wait(mut file: File) -> io::Result<i32> {
+     parse_record(&mut file)
+ }
+ 
+-fn parse_record<T: std::str::FromStr>(file: &mut File) -> io::Result<T> {
++pub(crate) fn parse_record<T: std::str::FromStr>(file: &mut File) -> io::Result<T> {
+     let mut record = [0; 32];
+     let length = file.read(&mut record)?;
+     std::str::from_utf8(&record[..length])
+@@ -97,7 +126,7 @@ fn parse_record<T: std::str::FromStr>(file: &mut File) -> io::Result<T> {
+         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid process record"))
+ }
+ 
+-fn write_record(mut file: &File, bytes: &[u8]) -> io::Result<()> {
++pub(crate) fn write_record(mut file: &File, bytes: &[u8]) -> io::Result<()> {
+     if file.write(bytes)? != bytes.len() {
+         return Err(io::Error::new(
+             io::ErrorKind::WriteZero,
+diff --git a/codex-rs/utils/pty/src/process.rs b/codex-rs/utils/pty/src/process.rs
+index 61c51e0..68680c6 100644
+--- a/codex-rs/utils/pty/src/process.rs
++++ b/codex-rs/utils/pty/src/process.rs
+@@ -8,8 +8,11 @@ use std::sync::Mutex as StdMutex;
+ use std::sync::OnceLock;
+ 
+ use anyhow::anyhow;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use portable_pty::MasterPty;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use portable_pty::PtySize;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use portable_pty::SlavePty;
+ use tokio::sync::broadcast;
+ use tokio::sync::mpsc;
+@@ -66,6 +69,7 @@ impl Default for TerminalSize {
+     }
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ impl From<TerminalSize> for PtySize {
+     fn from(value: TerminalSize) -> Self {
+         Self {
+@@ -83,6 +87,7 @@ pub(crate) trait PtyHandleKeepAlive: Send {}
+ #[cfg(unix)]
+ impl<T: Send + ?Sized> PtyHandleKeepAlive for T {}
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ pub(crate) enum PtyMasterHandle {
+     Resizable(Box<dyn MasterPty + Send>),
+     #[cfg(unix)]
+@@ -92,11 +97,13 @@ pub(crate) enum PtyMasterHandle {
+     },
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ pub struct PtyHandles {
+     pub _slave: Option<Box<dyn SlavePty + Send>>,
+     pub(crate) _master: PtyMasterHandle,
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ impl fmt::Debug for PtyHandles {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         f.debug_struct("PtyHandles").finish()
+@@ -105,7 +112,7 @@ impl fmt::Debug for PtyHandles {
+ 
+ /// Callback used by driver-backed sessions to resize a PTY-like backend when
+ /// there is no local `PtyHandles` instance to resize directly.
+-type ResizeFn = Box<dyn FnMut(TerminalSize) -> anyhow::Result<()> + Send>;
++pub(crate) type ResizeFn = Box<dyn FnMut(TerminalSize) -> anyhow::Result<()> + Send>;
+ 
+ /// Handle for driving an interactive process (PTY or pipe).
+ pub struct ProcessHandle {
+@@ -118,6 +125,7 @@ pub struct ProcessHandle {
+     exit_code: Arc<OnceLock<i32>>,
+     // PtyHandles must be preserved because the process will receive Control+C if the
+     // slave is closed
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+     _pty_handles: StdMutex<Option<PtyHandles>>,
+     // Optional resize hook for driver-backed sessions that proxy PTY control to
+     // another backend instead of owning local PTY handles.
+@@ -140,7 +148,7 @@ impl ProcessHandle {
+         writer_handle: JoinHandle<()>,
+         wait_handle: JoinHandle<()>,
+         exit_code: Arc<OnceLock<i32>>,
+-        pty_handles: Option<PtyHandles>,
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))] pty_handles: Option<PtyHandles>,
+         resizer: Option<ResizeFn>,
+     ) -> Self {
+         Self {
+@@ -151,6 +159,7 @@ impl ProcessHandle {
+             writer_handle: StdMutex::new(Some(writer_handle)),
+             wait_handle: StdMutex::new(Some(wait_handle)),
+             exit_code,
++            #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+             _pty_handles: StdMutex::new(pty_handles),
+             resizer: StdMutex::new(resizer),
+         }
+@@ -189,6 +198,7 @@ impl ProcessHandle {
+ 
+     /// Resize the PTY in character cells.
+     pub fn resize(&self, size: TerminalSize) -> anyhow::Result<()> {
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+         {
+             let handles = self
+                 ._pty_handles
+@@ -460,7 +470,9 @@ pub fn spawn_from_driver(driver: ProcessDriver) -> SpawnedProcess {
+         writer_handle,
+         wait_handle,
+         exit_code,
+-        /*pty_handles*/ None,
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++        /*pty_handles*/
++        None,
+         resizer,
+     );
+ 
+diff --git a/codex-rs/utils/pty/src/pty.rs b/codex-rs/utils/pty/src/pty.rs
+index 4508bec..834c3f3 100644
+--- a/codex-rs/utils/pty/src/pty.rs
++++ b/codex-rs/utils/pty/src/pty.rs
+@@ -43,22 +43,7 @@ use crate::process::TerminalSize;
+ #[cfg(unix)]
+ use crate::process::exit_code_from_status;
+ 
+-/// Extra descriptors accompanying a process launch.
+-#[derive(Clone, Copy)]
+-pub enum ChildFds<'a> {
+-    /// Existing escalation sockets, with the legacy PTY I/O and status behavior.
+-    Inherited(&'a [i32]),
+-    /// Launch attachments, including CLOEXEC files, with ordinary PTY behavior.
+-    Attached(&'a [i32]),
+-}
+-
+-impl<'a> ChildFds<'a> {
+-    pub fn as_slice(self) -> &'a [i32] {
+-        match self {
+-            Self::Inherited(fds) | Self::Attached(fds) => fds,
+-        }
+-    }
+-}
++pub use crate::ChildFds;
+ 
+ /// Returns true when ConPTY support is available (Windows only).
+ #[cfg(windows)]
+diff --git a/codex-rs/utils/pty/src/pty_wasi.rs b/codex-rs/utils/pty/src/pty_wasi.rs
+new file mode 100644
+index 0000000..9a78e32
+--- /dev/null
++++ b/codex-rs/utils/pty/src/pty_wasi.rs
+@@ -0,0 +1,78 @@
++//! Pseudoterminal sessions through FlockerOS console and process files.
++
++use std::collections::HashMap;
++use std::ffi::OsStr;
++use std::fs::File;
++use std::fs::OpenOptions;
++use std::io;
++use std::path::Path;
++use std::path::PathBuf;
++
++use anyhow::Context;
++use anyhow::Result;
++
++use crate::pipe;
++use crate::plan9_process::Conversation;
++use crate::plan9_process::parse_record;
++use crate::plan9_process::write_record;
++use crate::process::SpawnedProcess;
++use crate::process::TerminalSize;
++
++pub use crate::ChildFds;
++
++pub fn conpty_supported() -> bool {
++    false
++}
++
++pub async fn spawn_process(
++    program: impl AsRef<OsStr>,
++    args: &[String],
++    cwd: &Path,
++    env: &HashMap<String, String>,
++    arg0: &Option<String>,
++    size: TerminalSize,
++    inherited_fds: ChildFds<'_>,
++) -> Result<SpawnedProcess> {
++    if !inherited_fds.as_slice().is_empty() {
++        anyhow::bail!("descriptor inheritance is unavailable for WASI PTY children");
++    }
++    let root = std::env::var_os("FLOCKER_CODEX_PTY_ROOT")
++        .map(PathBuf::from)
++        .unwrap_or_else(|| PathBuf::from("/dev/pty"));
++    if !root.is_absolute() {
++        return Err(
++            io::Error::new(io::ErrorKind::InvalidInput, "PTY mount must be absolute").into(),
++        );
++    }
++    let mut control = open_rw(&root.join("clone"))
++        .with_context(|| format!("open Flocker console PTY at {}", root.display()))?;
++    let id: u32 = parse_record(&mut control)?;
++    let directory = root.join(id.to_string());
++    write_record(&control, b"grant")?;
++    write_record(&control, b"unlock")?;
++    let size_path = directory.join("size");
++    resize(&size_path, size)?;
++
++    let master = directory.join("master");
++    // Keep the pair alive across child admission and the two worker opens.
++    let master_owner = open_rw(&master)?;
++    let child = Conversation::prepare(program.as_ref(), args, cwd, env, arg0.as_deref())?;
++    for descriptor in 0..=2 {
++        child.open_descriptor(descriptor, 2, &directory.join("slave"))?;
++    }
++    child.start(b"start stdio inherit wait no env clear")?;
++    let resizer = Box::new(move |size| {
++        let _keep_master = &master_owner;
++        resize(&size_path, size).map_err(Into::into)
++    });
++    pipe::connect_child(child, master.clone(), master, None, true, Some(resizer)).await
++}
++
++fn open_rw(path: &Path) -> io::Result<File> {
++    OpenOptions::new().read(true).write(true).open(path)
++}
++
++fn resize(path: &Path, size: TerminalSize) -> io::Result<()> {
++    let file = OpenOptions::new().write(true).open(path)?;
++    write_record(&file, format!("{} {}\n", size.rows, size.cols).as_bytes())
++}
+-- 
+2.56.1
+

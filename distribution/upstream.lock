@@ -1,7 +1,7 @@
 schema_version = 1
 repository = "https://github.com/openai/codex.git"
-tag = "rust-v0.160.0"
-commit = "a956835d020762cb2b570053af06f643a11c0ecc"
+tag = "rust-v0.175.0"
+commit = "e238de1bcd1053af0d24da373a37391f5dd4df63"
 source_subdirectory = "codex-rs"
-distribution_version = "0.160.0-meshagent.1"
-patchset = 10
+distribution_version = "0.175.0-meshagent.1"
+patchset = 47

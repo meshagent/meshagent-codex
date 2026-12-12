@@ -1,0 +1,81 @@
+From 447c354023cd7112fd80b356d15fa45343c5b5fa Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Thu, 10 Dec 2026 17:29:18 -0800
+Subject: [PATCH] Use the default realtime greeting on WASI
+
+The WASI process has no portable account profile. Use the existing
+default greeting and keep the native account lookup on existing
+targets. Configured and requested prompts still take precedence.
+
+---
+ codex-rs/core/Cargo.toml                           | 4 +++-
+ codex-rs/core/tests/suite/realtime_conversation.rs | 6 ++++++
+ codex-rs/prompts/Cargo.toml                        | 2 ++
+ codex-rs/prompts/src/realtime.rs                   | 6 ++++++
+ 4 files changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/codex-rs/core/Cargo.toml b/codex-rs/core/Cargo.toml
+index 9025eb5..6bd328a 100644
+--- a/codex-rs/core/Cargo.toml
++++ b/codex-rs/core/Cargo.toml
+@@ -192,10 +192,12 @@ tracing-opentelemetry = { workspace = true }
+ tracing-subscriber = { workspace = true }
+ tracing-test = { workspace = true, features = ["no-env-filter"] }
+ walkdir = { workspace = true }
+-whoami = { workspace = true }
+ wiremock = { workspace = true }
+ zstd = { workspace = true }
+ 
++[target.'cfg(not(target_os = "wasi"))'.dev-dependencies]
++whoami = { workspace = true }
++
+ [target.'cfg(windows)'.dev-dependencies]
+ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading"] }
+ 
+diff --git a/codex-rs/core/tests/suite/realtime_conversation.rs b/codex-rs/core/tests/suite/realtime_conversation.rs
+index ef685be..73c0e7f 100644
+--- a/codex-rs/core/tests/suite/realtime_conversation.rs
++++ b/codex-rs/core/tests/suite/realtime_conversation.rs
+@@ -176,6 +176,12 @@ fn expected_realtime_backend_prompt() -> String {
+         .replace(USER_FIRST_NAME_PLACEHOLDER, &test_user_first_name())
+ }
+ 
++#[cfg(target_os = "wasi")]
++fn test_user_first_name() -> String {
++    "there".to_string()
++}
++
++#[cfg(not(target_os = "wasi"))]
+ fn test_user_first_name() -> String {
+     [whoami::realname(), whoami::username()]
+         .into_iter()
+diff --git a/codex-rs/prompts/Cargo.toml b/codex-rs/prompts/Cargo.toml
+index 6149b94..e406dbe 100644
+--- a/codex-rs/prompts/Cargo.toml
++++ b/codex-rs/prompts/Cargo.toml
+@@ -24,6 +24,8 @@ codex-utils-absolute-path = { workspace = true }
+ codex-utils-cached-str = { workspace = true }
+ codex-utils-template = { workspace = true }
+ tracing = { workspace = true }
++
++[target.'cfg(not(target_os = "wasi"))'.dependencies]
+ whoami = { workspace = true }
+ 
+ [dev-dependencies]
+diff --git a/codex-rs/prompts/src/realtime.rs b/codex-rs/prompts/src/realtime.rs
+index 006e60a..e0aae28 100644
+--- a/codex-rs/prompts/src/realtime.rs
++++ b/codex-rs/prompts/src/realtime.rs
+@@ -31,6 +31,12 @@ pub fn prepare_realtime_backend_prompt(
+         .replace(USER_FIRST_NAME_PLACEHOLDER, &current_user_first_name())
+ }
+ 
++#[cfg(target_os = "wasi")]
++fn current_user_first_name() -> String {
++    DEFAULT_USER_FIRST_NAME.to_string()
++}
++
++#[cfg(not(target_os = "wasi"))]
+ fn current_user_first_name() -> String {
+     [whoami::realname(), whoami::username()]
+         .into_iter()

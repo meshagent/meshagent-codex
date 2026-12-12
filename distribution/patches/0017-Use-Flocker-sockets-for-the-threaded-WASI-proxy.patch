@@ -1,0 +1,96 @@
+From 8133bff43e49e715634d2285110da0e0b2221a3f Mon Sep 17 00:00:00 2001
+From: MeshAgent Codex Build <codex-build@meshagent.com>
+Date: Thu, 10 Dec 2026 20:46:17 -0800
+Subject: [PATCH] Use Flocker sockets for the threaded WASI proxy
+
+---
+ codex-rs/network-proxy/src/http_proxy.rs | 8 ++++++++
+ codex-rs/network-proxy/src/proxy.rs      | 3 +++
+ codex-rs/network-proxy/src/socks5.rs     | 8 ++++++++
+ 3 files changed, 19 insertions(+)
+
+diff --git a/codex-rs/network-proxy/src/http_proxy.rs b/codex-rs/network-proxy/src/http_proxy.rs
+index 991ac74..b832bec 100644
+--- a/codex-rs/network-proxy/src/http_proxy.rs
++++ b/codex-rs/network-proxy/src/http_proxy.rs
+@@ -81,9 +81,12 @@ use rama_tls_rustls::client::TlsConnectorLayer;
+ use serde::Serialize;
+ use std::convert::Infallible;
+ use std::net::SocketAddr;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use std::net::TcpListener as StdTcpListener;
+ use std::sync::Arc;
+ use std::time::Instant;
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++use tokio::net::flocker::ReservedTcpListener as StdTcpListener;
+ use tracing::error;
+ use tracing::info;
+ use tracing::warn;
+@@ -123,6 +126,11 @@ pub async fn run_http_proxy_with_std_listener(
+     environment_id: Option<String>,
+     guard: ShutdownGuard,
+ ) -> Result<()> {
++    #[cfg(all(target_os = "wasi", target_env = "p1"))]
++    let listener = tokio::net::TcpListener::try_from(listener)?;
++    #[cfg(all(target_os = "wasi", target_env = "p1"))]
++    let listener = TcpListener::from(listener);
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+     let listener =
+         TcpListener::try_from(listener).context("convert std listener to HTTP proxy listener")?;
+     run_http_proxy_with_listener(state, listener, policy_decider, environment_id, guard).await
+diff --git a/codex-rs/network-proxy/src/proxy.rs b/codex-rs/network-proxy/src/proxy.rs
+index c41be76..8569108 100644
+--- a/codex-rs/network-proxy/src/proxy.rs
++++ b/codex-rs/network-proxy/src/proxy.rs
+@@ -35,12 +35,15 @@ use serde::Deserialize;
+ use serde::Serialize;
+ use std::collections::HashMap;
+ use std::net::SocketAddr;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use std::net::TcpListener as StdTcpListener;
+ #[cfg(target_os = "windows")]
+ use std::ops::RangeInclusive;
+ use std::sync::Arc;
+ use std::sync::Mutex;
+ use std::sync::RwLock;
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++use tokio::net::flocker::ReservedTcpListener as StdTcpListener;
+ use tracing::warn;
+ 
+ use self::execution_scope::ExecutionScope;
+diff --git a/codex-rs/network-proxy/src/socks5.rs b/codex-rs/network-proxy/src/socks5.rs
+index 2aeb04b..4f31b0f 100644
+--- a/codex-rs/network-proxy/src/socks5.rs
++++ b/codex-rs/network-proxy/src/socks5.rs
+@@ -53,6 +53,7 @@ use rama_tcp::client::Request as TcpRequest;
+ use rama_tcp::server::TcpListener;
+ use std::io;
+ use std::net::SocketAddr;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use std::net::TcpListener as StdTcpListener;
+ use std::pin::Pin;
+ use std::sync::Arc;
+@@ -62,6 +63,8 @@ use std::time::Instant;
+ use tokio::io::AsyncRead;
+ use tokio::io::AsyncWrite;
+ use tokio::io::ReadBuf;
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++use tokio::net::flocker::ReservedTcpListener as StdTcpListener;
+ use tracing::error;
+ use tracing::info;
+ use tracing::warn;
+@@ -101,6 +104,11 @@ pub async fn run_socks5_with_std_listener(
+     enable_socks5_udp: bool,
+     guard: ShutdownGuard,
+ ) -> Result<()> {
++    #[cfg(all(target_os = "wasi", target_env = "p1"))]
++    let listener = tokio::net::TcpListener::try_from(listener)?;
++    #[cfg(all(target_os = "wasi", target_env = "p1"))]
++    let listener = TcpListener::from(listener);
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+     let listener =
+         TcpListener::try_from(listener).context("convert std listener to SOCKS5 proxy listener")?;
+     run_socks5_with_listener(
+-- 
+2.56.1
+

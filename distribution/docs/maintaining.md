@@ -9,12 +9,12 @@ immutable upstream identity in `upstream.lock` and the ordered files listed in
 The distribution's `.gitattributes` preserves LF line endings on every platform
 so Windows checkouts do not add carriage returns to patch names or contents.
 
-Before changing a patch, read the upstream `AGENTS.md` in the materialized
-checkout. Upstream instructions are part of the contribution contract for that
-source version. At minimum, run `just fmt` when its complete toolchain is
-available, use `just test -p <crate>` rather than `cargo test`, and inspect and
-accept only intentional TUI snapshot changes. The repository-level requirement
-to run `cargo fmt` and `cargo check` also applies.
+Before changing a patch, read the upstream `AGENTS.md` files that apply to the
+changed paths. The `rust-v0.175.0` checkout has crate-local guides, and the
+previous pin `rust-v0.160.0` contains the upstream root guide. Run `just fmt`
+with the upstream formatter toolchain and use `just test -p <crate>` for focused
+tests. Review TUI snapshot changes. The MeshAgent workspace also requires
+`cargo fmt` and `cargo check`.
 
 ## Patch policy
 
@@ -30,7 +30,7 @@ still under review. Every patch must:
 
 The initial patch changes distribution identity and the default state root:
 
-- Cargo version `0.160.0-meshagent.1`;
+- Cargo version from `upstream.lock`;
 - CLI branding, help, and legal attribution;
 - TUI product name and snapshots; and
 - the default configuration root from `~/.codex` to `~/.meshagent/codex`.
@@ -64,7 +64,7 @@ as one reviewable change:
 ## Editing a patch
 
 1. Materialize the current distribution into a disposable external checkout.
-2. Confirm the checkout is clean and read its `AGENTS.md`.
+2. Confirm the checkout is clean and read the applicable upstream `AGENTS.md` files.
 3. Edit the materialized Rust source and run the required formatter/checks/tests.
 4. Amend or create commits in the disposable checkout.
 5. Export each distribution commit with:
@@ -154,9 +154,10 @@ The reusable `.github/workflows/publish-enterprise-codex.yml` workflow fetches
 the locked source, applies the ordered patches, builds the CLI, Code Mode host,
 and required platform sandbox helpers, and checks CLI version/help. It archives
 the executables with `LICENSE` and `NOTICE`, extracts each archive, and checks
-CLI startup plus the host's protocol handshake, JavaScript execution, ICU number
+CLI startup plus the host's gRPC session, JavaScript execution, ICU number
 formatting, and session shutdown on native builds. Cross-compiled archives get
 architecture checks here and runtime checks in the native installation job.
+The Code Mode smoke test uses the Python `h2` package to speak gRPC over stdio.
 It uploads archives to GCS
 and retains copies as GitHub Actions artifacts for package generation and testing.
 Package managers use the public GCS URLs because this source repository is private.

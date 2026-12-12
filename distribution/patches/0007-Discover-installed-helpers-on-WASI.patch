@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Thu, 10 Dec 2026 17:16:55 -0800
+Subject: [PATCH] Discover installed helpers in the WASI namespace
+
+Use fixed guest installation roots and the authored executable name.
+Encode PATH for the guest and keep ambient paths outside automatic
+helper discovery.
+
+---
+ codex-rs/utils/path-utils/src/system_commands.rs   | 43 +++++++++++++++++++++-
+ .../utils/path-utils/src/system_commands_tests.rs  |  3 ++
+ 2 files changed, 45 insertions(+), 1 deletion(-)
+
+diff --git a/codex-rs/utils/path-utils/src/system_commands.rs b/codex-rs/utils/path-utils/src/system_commands.rs
+index 8c32fdd..705c22c 100644
+--- a/codex-rs/utils/path-utils/src/system_commands.rs
++++ b/codex-rs/utils/path-utils/src/system_commands.rs
+@@ -27,7 +27,30 @@ pub fn system_path() -> std::io::Result<OsString> {
+     if directories.is_empty() {
+         return Err(std::io::Error::other("no trusted executable directories"));
+     }
+-    std::env::join_paths(directories).map_err(std::io::Error::other)
++    #[cfg(not(target_os = "wasi"))]
++    {
++        std::env::join_paths(directories).map_err(std::io::Error::other)
++    }
++
++    // Rust's generic WASI target does not implement join_paths. Flocker
++    // guest programs exchange PATH as a colon-separated list.
++    #[cfg(target_os = "wasi")]
++    {
++        let mut path = OsString::new();
++        for directory in directories {
++            if directory.as_os_str().as_encoded_bytes().contains(&b':') {
++                return Err(std::io::Error::new(
++                    std::io::ErrorKind::InvalidInput,
++                    "installed helper directory contains a PATH separator",
++                ));
++            }
++            if !path.is_empty() {
++                path.push(":");
++            }
++            path.push(directory);
++        }
++        Ok(path)
++    }
+ }
+ 
+ fn executable_in_directories(name: &str, directories: &[PathBuf]) -> Option<PathBuf> {
+@@ -35,8 +58,13 @@ fn executable_in_directories(name: &str, directories: &[PathBuf]) -> Option<Path
+     if Path::new(name).file_name() != Some(std::ffi::OsStr::new(name)) {
+         return None;
+     }
++    #[cfg(not(target_os = "wasi"))]
+     let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+     directories.iter().find_map(|directory| {
++        // Flocker installs Wasm commands at their authored names in the guest.
++        #[cfg(target_os = "wasi")]
++        let executable = dunce::canonicalize(directory.join(name)).ok()?;
++        #[cfg(not(target_os = "wasi"))]
+         let executable = dunce::canonicalize(directory.join(&name)).ok()?;
+         // A symlink into a workspace is not an installed executable. Package
+         // manager links may target sibling libexec/Cellar directories.
+@@ -78,6 +106,17 @@ fn installation_roots() -> Vec<PathBuf> {
+     .collect()
+ }
+ 
++#[cfg(target_os = "wasi")]
++const WASI_SYSTEM_DIRECTORIES: [&str; 4] = ["/mnt/bin", "/usr/local/bin", "/usr/bin", "/bin"];
++
++#[cfg(target_os = "wasi")]
++fn installation_roots() -> Vec<PathBuf> {
++    WASI_SYSTEM_DIRECTORIES
++        .into_iter()
++        .map(PathBuf::from)
++        .collect()
++}
++
+ enum ExecutableScope {
+     All,
+     #[cfg(target_os = "linux")]
+@@ -103,6 +142,8 @@ fn system_directories(scope: ExecutableScope) -> Vec<PathBuf> {
+     ]
+     .into_iter()
+     .map(PathBuf::from);
++    #[cfg(target_os = "wasi")]
++    let directories = WASI_SYSTEM_DIRECTORIES.into_iter().map(PathBuf::from);
+     #[cfg(target_os = "linux")]
+     let directories = directories.chain(
+         (matches!(scope, ExecutableScope::All) && crate::is_wsl())
+diff --git a/codex-rs/utils/path-utils/src/system_commands_tests.rs b/codex-rs/utils/path-utils/src/system_commands_tests.rs
+index d964a8a..0a1fc89 100644
+--- a/codex-rs/utils/path-utils/src/system_commands_tests.rs
++++ b/codex-rs/utils/path-utils/src/system_commands_tests.rs
+@@ -6,6 +6,9 @@ fn resolves_only_executables_inside_installation_directories() {
+     let root = tempfile::tempdir().unwrap();
+     let bin = root.path().join("bin");
+     std::fs::create_dir(&bin).unwrap();
++    #[cfg(target_os = "wasi")]
++    let executable = bin.join("helper");
++    #[cfg(not(target_os = "wasi"))]
+     let executable = bin.join(format!("helper{}", std::env::consts::EXE_SUFFIX));
+     std::fs::write(&executable, "installed helper").unwrap();
+     #[cfg(unix)]

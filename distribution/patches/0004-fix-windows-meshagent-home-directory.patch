@@ -8,7 +8,7 @@ Subject: [PATCH] Fix Windows MeshAgent home directory
  1 file changed, 2 insertions(+), 3 deletions(-)
 
 diff --git a/codex-rs/login/src/meshagent/mod.rs b/codex-rs/login/src/meshagent/mod.rs
-index 530186e..5613e0d 100644
+index 530186e4..5613e0d2 100644
 --- a/codex-rs/login/src/meshagent/mod.rs
 +++ b/codex-rs/login/src/meshagent/mod.rs
 @@ -53,9 +53,8 @@ impl ExternalAuth for MeshAgentAuth {

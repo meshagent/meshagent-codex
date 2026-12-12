@@ -4,28 +4,36 @@ Date: Mon, 5 Oct 2026 10:32:11 -0700
 Subject: [PATCH] Brand MeshAgent Codex distribution
 
 ---
- codex-rs/Cargo.lock                           | 318 +++++++++---------
+ codex-rs/Cargo.lock                           | 360 +++++++++---------
  codex-rs/Cargo.toml                           |   2 +-
  codex-rs/cli/src/bin/logs_client.rs           |   2 +-
  codex-rs/cli/src/main.rs                      |  11 +-
- ..._server_help_documents_remote_options.snap |   6 +-
+ ..._server_help_documents_remote_options.snap |   2 +-
  codex-rs/cli/tests/sandbox_cloud_config.rs    |   2 +-
  ..._animation_tests__fresh_thread_header.snap |   4 +-
+ ...s__status__tests__watch_only_subagent.snap |   4 +-
  ...s_previous_transcript_before_replay-2.snap |   3 +-
+ codex-rs/tui/src/app/tests.rs                 |   2 +-
+ .../tui/src/app/tests/new_session_tests.rs    |   2 +-
  .../app/tests/session_lifecycle_requests.rs   |  11 +-
  ...e_reconnect__unavailable_conversation.snap |   2 +-
  ...e_buffered_replay_reconciles_captions.snap |   3 +-
  ...__voice_completed_after_thread_switch.snap |   3 +-
- ...partial_completed_after_thread_switch.snap |   3 +-
+ ...partial_completed_after_thread_switch.snap |   2 +-
  ...e_replay_reconciles_matching_captions.snap |   3 +-
- ...rame_tests__startup_tip_in_transcript.snap |   5 +-
- ...p__tests__command_popup_default_items.snap |   1 +
+ ...s_mention_usage_with_history_disabled.snap |   2 +-
+ ...rame_tests__startup_tip_in_transcript.snap |   4 +-
+ .../tui/src/app/tests/startup_frame_tests.rs  |   2 +-
  .../tui/src/chatwidget/rendering_tests.rs     |   2 +-
  ...__catalog_model_session_header_resume.snap |   3 +-
  ..._catalog_model_session_header_startup.snap |   3 +-
  ...og_model_session_header_unknown_model.snap |   2 +-
- ...ests__slash_copy_picker_status_fields.snap |   2 +-
  ...idget__tests__slash_copy_whole_status.snap |   2 +-
+ ...et__tests__status_modal_configuration.snap |   2 +-
+ ...twidget__tests__status_modal_overview.snap |   6 +-
+ ...__tests__status_modal_scrolled_narrow.snap |  10 +-
+ ...atwidget__tests__status_modal_session.snap |   2 +-
+ ...story_replay__resumed_daybreak_banner.snap |   2 +-
  codex-rs/tui/src/history_cell/session.rs      |   8 +-
  ...pdate_available_history_cell_snapshot.snap |  14 +-
  ...session_header_clamps_to_narrow_width.snap |   3 +-
@@ -34,20 +42,21 @@ Subject: [PATCH] Brand MeshAgent Codex distribution
  ...nfo_availability_nux_tooltip_snapshot.snap |   3 +-
  ...pdate_available_history_cell_snapshot.snap |   2 +-
  ...pdate_available_history_cell_snapshot.snap |   2 +-
- ...pdate_available_history_cell_snapshot.snap |  14 +-
  codex-rs/tui/src/keymap.rs                    |   8 +-
  codex-rs/tui/src/keymap/conflict_tests.rs     |   2 +-
  ...ter_long_transcript_fresh_header_only.snap |   3 +-
  ...__layout__tests__owned_startup_layout.snap |   2 +-
- ...artup_draft_fresh_session_transitions.snap |  13 +-
- ...aft__tests__startup_draft_full_frames.snap |  11 +-
- ...__startup_draft_onboarding_transition.snap |   3 +-
- ...raft__tests__terminal_app_ssh_startup.snap |   5 +-
+ ...artup_draft_fresh_session_transitions.snap |  12 +-
+ ...aft__tests__startup_draft_full_frames.snap |  12 +-
+ ...__startup_draft_onboarding_transition.snap |   2 +-
+ ...raft__tests__terminal_app_ssh_startup.snap |   4 +-
  ...__tests__update_picker_selected_28x12.snap |   6 +-
  ...te_prompt__tests__update_prompt_modal.snap |   2 +-
  ...ests__status_server_auth_not_required.snap |   2 +-
  ...s__tests__status_server_auth_required.snap |   2 +-
  ...ched_limits_hide_credits_without_flag.snap |   2 +-
+ ...__tests__status_snapshot_cloud_server.snap |   2 +-
+ ...us_snapshot_cloud_server_with_version.snap |   2 +-
  ..._snapshot_includes_credits_and_limits.snap |   2 +-
  ...ludes_enterprise_monthly_credit_limit.snap |   2 +-
  ..._status_snapshot_includes_forked_from.snap |   2 +-
@@ -55,6 +64,7 @@ Subject: [PATCH] Brand MeshAgent Codex distribution
  ...s_snapshot_includes_reasoning_details.snap |   2 +-
  ...atus_snapshot_local_background_server.snap |   2 +-
  ..._tests__status_snapshot_remote_server.snap |   2 +-
+ ...napshot_remote_server_without_version.snap |   2 +-
  ...hot_shows_active_user_defined_profile.snap |   2 +-
  ...napshot_shows_auto_review_permissions.snap |   2 +-
  ...shot_shows_chatgpt_plan_without_email.snap |   2 +-
@@ -62,1128 +72,1278 @@ Subject: [PATCH] Brand MeshAgent Codex distribution
  ...apshot_shows_refreshing_limits_notice.snap |   2 +-
  ...s_snapshot_shows_stale_limits_message.snap |   2 +-
  ...shot_shows_unavailable_limits_message.snap |   2 +-
- ...efreshing_empty_limits_as_unavailable.snap |   2 +-
  ...tes_halfwidth_kana_in_narrow_terminal.snap |   3 +-
  ...snapshot_truncates_in_narrow_terminal.snap |   2 +-
  ...s_default_reasoning_when_config_empty.snap |   2 +-
  ..._limit_labels_for_unsupported_windows.snap |   2 +-
  ...hly_credit_details_in_narrow_terminal.snap |   2 +-
- ...ipt_overlay_status_rate_limit_refresh.snap |   4 +-
  codex-rs/tui/src/version.rs                   |   3 +
- codex-rs/tui/tests/suite/focus_palette.rs     |   2 +-
+ .../tui/tests/suite/external_editor_tests.rs  |   2 +-
+ codex-rs/tui/tests/suite/focus_palette.rs     |   6 +-
+ .../tests/suite/gov_cloud_guidance_tests.rs   |   2 +-
  codex-rs/utils/cli/src/config_override.rs     |   2 +-
  codex-rs/utils/home-dir/src/lib.rs            |   8 +-
- 69 files changed, 283 insertions(+), 287 deletions(-)
+ 79 files changed, 315 insertions(+), 314 deletions(-)
 
 diff --git a/codex-rs/Cargo.lock b/codex-rs/Cargo.lock
-index 19885ae..cfbe42d 100644
+index 9bd47e79..a0f7d0fd 100644
 --- a/codex-rs/Cargo.lock
 +++ b/codex-rs/Cargo.lock
-@@ -268,7 +268,7 @@ checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
+@@ -294,7 +294,7 @@ checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
  
  [[package]]
  name = "app_test_support"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "base64 0.22.1",
-@@ -1893,7 +1893,7 @@ dependencies = [
- 
- [[package]]
- name = "codex-agent-extension"
--version = "0.0.0"
-+version = "0.160.0-meshagent.1"
- dependencies = [
-  "anyhow",
-  "codex-core",
-@@ -1905,7 +1905,7 @@ dependencies = [
+@@ -1949,7 +1949,7 @@ dependencies = [
  
  [[package]]
  name = "codex-agent-graph-store"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-protocol",
   "codex-state",
-@@ -1920,7 +1920,7 @@ dependencies = [
+@@ -1964,7 +1964,7 @@ dependencies = [
  
  [[package]]
  name = "codex-agent-identity"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "base64 0.22.1",
-@@ -1940,7 +1940,7 @@ dependencies = [
+@@ -1984,7 +1984,7 @@ dependencies = [
  
  [[package]]
  name = "codex-agent-message-board-client"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "chrono",
-@@ -1960,7 +1960,7 @@ dependencies = [
+@@ -2007,7 +2007,7 @@ dependencies = [
  
  [[package]]
  name = "codex-agent-message-board-extension"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
-  "base64 0.22.1",
-  "caseless",
-@@ -1983,7 +1983,7 @@ dependencies = [
+  "codex-agent-message-board-client",
+  "codex-config",
+@@ -2026,7 +2026,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-agent-message-board-host"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "chrono",
+  "codex-agent-message-board-client",
+@@ -2043,7 +2043,7 @@ dependencies = [
  
  [[package]]
  name = "codex-agent-roles"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-config",
   "codex-file-system",
-@@ -1996,7 +1996,7 @@ dependencies = [
+@@ -2056,7 +2056,7 @@ dependencies = [
  
  [[package]]
  name = "codex-analytics"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-app-server-protocol",
-  "codex-git-utils",
-@@ -2018,7 +2018,7 @@ dependencies = [
+  "codex-features",
+@@ -2085,7 +2085,7 @@ dependencies = [
  
  [[package]]
  name = "codex-ansi-escape"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "ansi-to-tui",
-  "ratatui",
-@@ -2027,7 +2027,7 @@ dependencies = [
+  "pretty_assertions",
+@@ -2096,7 +2096,7 @@ dependencies = [
  
  [[package]]
  name = "codex-api"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "assert_matches",
-@@ -2065,7 +2065,7 @@ dependencies = [
+@@ -2137,7 +2137,7 @@ dependencies = [
  
  [[package]]
  name = "codex-app-server"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "app_test_support",
-@@ -2177,7 +2177,7 @@ dependencies = [
+@@ -2261,7 +2261,7 @@ dependencies = [
  
  [[package]]
  name = "codex-app-server-client"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
+  "codex-api",
   "codex-app-server",
-  "codex-app-server-protocol",
-@@ -2204,7 +2204,7 @@ dependencies = [
+@@ -2298,7 +2298,7 @@ dependencies = [
  
  [[package]]
  name = "codex-app-server-daemon"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "blake3",
-@@ -2229,7 +2229,7 @@ dependencies = [
+@@ -2330,7 +2330,7 @@ dependencies = [
  
  [[package]]
  name = "codex-app-server-protocol"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
-  "codex-app-server-protocol-noop-macros",
-@@ -2263,11 +2263,11 @@ dependencies = [
+  "base64 0.22.1",
+@@ -2365,11 +2365,11 @@ dependencies = [
  
  [[package]]
  name = "codex-app-server-protocol-noop-macros"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
+ 
+ [[package]]
+ name = "codex-app-server-remote-client"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "codex-app-server-protocol",
+  "codex-uds",
+@@ -2389,7 +2389,7 @@ dependencies = [
  
  [[package]]
  name = "codex-app-server-test-client"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "clap",
-@@ -2289,7 +2289,7 @@ dependencies = [
+@@ -2412,7 +2412,7 @@ dependencies = [
  
  [[package]]
  name = "codex-app-server-transport"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
+  "anyhow",
   "axum",
-  "base64 0.22.1",
-@@ -2331,7 +2331,7 @@ dependencies = [
+@@ -2463,7 +2463,7 @@ dependencies = [
  
  [[package]]
  name = "codex-apply-patch"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "assert_cmd",
-@@ -2351,7 +2351,7 @@ dependencies = [
+@@ -2483,7 +2483,7 @@ dependencies = [
  
  [[package]]
  name = "codex-arg0"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "codex-apply-patch",
-@@ -2374,7 +2374,7 @@ dependencies = [
+@@ -2506,7 +2506,7 @@ dependencies = [
  
  [[package]]
  name = "codex-async-utils"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "pretty_assertions",
   "rand 0.9.3",
-@@ -2384,7 +2384,7 @@ dependencies = [
+@@ -2516,7 +2516,7 @@ dependencies = [
  
  [[package]]
  name = "codex-attachment-store"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "pretty_assertions",
   "serde",
-@@ -2394,7 +2394,7 @@ dependencies = [
+@@ -2526,7 +2526,7 @@ dependencies = [
  
  [[package]]
  name = "codex-aws-auth"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "aws-config",
   "aws-credential-types",
-@@ -2420,7 +2420,7 @@ dependencies = [
+@@ -2552,7 +2552,7 @@ dependencies = [
  
  [[package]]
  name = "codex-backend-client"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
-  "codex-api",
-@@ -2440,7 +2440,7 @@ dependencies = [
+  "base64 0.22.1",
+@@ -2579,7 +2579,7 @@ dependencies = [
  
  [[package]]
  name = "codex-backend-openapi-models"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "serde",
   "serde_json",
-@@ -2449,7 +2449,7 @@ dependencies = [
+@@ -2588,7 +2588,7 @@ dependencies = [
  
  [[package]]
  name = "codex-build-info"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-install-context",
   "pretty_assertions",
-@@ -2462,7 +2462,7 @@ dependencies = [
+@@ -2601,7 +2601,7 @@ dependencies = [
  
  [[package]]
  name = "codex-bwrap"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "cc",
   "libc",
-@@ -2471,7 +2471,7 @@ dependencies = [
+@@ -2610,7 +2610,7 @@ dependencies = [
  
  [[package]]
  name = "codex-chatgpt"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
-  "clap",
-@@ -2493,7 +2493,7 @@ dependencies = [
+  "base64 0.22.1",
+@@ -2634,7 +2634,7 @@ dependencies = [
  
  [[package]]
  name = "codex-cli"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "app_test_support",
-@@ -2594,7 +2594,7 @@ dependencies = [
+@@ -2738,7 +2738,7 @@ dependencies = [
  
  [[package]]
  name = "codex-client"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-http-client",
   "eventsource-stream",
-@@ -2608,7 +2608,7 @@ dependencies = [
+@@ -2752,7 +2752,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-cloud-client"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "anyhow",
+  "async-stream",
+@@ -2782,7 +2782,7 @@ dependencies = [
  
  [[package]]
  name = "codex-cloud-config"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "base64 0.22.1",
   "chrono",
-@@ -2634,7 +2634,7 @@ dependencies = [
- 
- [[package]]
- name = "codex-cloud-tasks"
--version = "0.0.0"
-+version = "0.160.0-meshagent.1"
- dependencies = [
-  "anyhow",
-  "chrono",
-@@ -2667,7 +2667,7 @@ dependencies = [
- 
- [[package]]
- name = "codex-cloud-tasks-client"
--version = "0.0.0"
-+version = "0.160.0-meshagent.1"
- dependencies = [
-  "anyhow",
-  "chrono",
-@@ -2682,7 +2682,7 @@ dependencies = [
- 
- [[package]]
- name = "codex-cloud-tasks-mock-client"
--version = "0.0.0"
-+version = "0.160.0-meshagent.1"
- dependencies = [
-  "chrono",
-  "codex-cloud-tasks-client",
-@@ -2691,7 +2691,7 @@ dependencies = [
+@@ -2812,7 +2812,7 @@ dependencies = [
  
  [[package]]
  name = "codex-code-mode"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-code-mode-protocol",
   "codex-http-client",
-@@ -2714,7 +2714,7 @@ dependencies = [
+@@ -2836,7 +2836,7 @@ dependencies = [
  
  [[package]]
  name = "codex-code-mode-host"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "axum",
-@@ -2743,7 +2743,7 @@ dependencies = [
+@@ -2868,7 +2868,7 @@ dependencies = [
  
  [[package]]
  name = "codex-code-mode-protocol"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-protocol",
   "glob",
-@@ -2761,7 +2761,7 @@ dependencies = [
+@@ -2887,7 +2887,7 @@ dependencies = [
  
  [[package]]
  name = "codex-code-mode-runtime"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "base64 0.22.1",
   "codex-code-mode-protocol",
-@@ -2779,11 +2779,11 @@ dependencies = [
+@@ -2911,11 +2911,11 @@ dependencies = [
  
  [[package]]
  name = "codex-collaboration-mode-templates"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  
  [[package]]
  name = "codex-config"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "base64 0.22.1",
-@@ -2833,7 +2833,7 @@ dependencies = [
+@@ -2970,7 +2970,7 @@ dependencies = [
  
  [[package]]
  name = "codex-config-schema"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "clap",
-@@ -2842,7 +2842,7 @@ dependencies = [
+@@ -2979,7 +2979,7 @@ dependencies = [
  
  [[package]]
  name = "codex-connectors"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "arc-swap",
-@@ -2864,7 +2864,7 @@ dependencies = [
+@@ -3001,7 +3001,7 @@ dependencies = [
  
  [[package]]
  name = "codex-connectors-extension"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-connectors",
   "codex-core-plugins",
-@@ -2878,7 +2878,7 @@ dependencies = [
+@@ -3015,7 +3015,7 @@ dependencies = [
  
  [[package]]
  name = "codex-context-fragments"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-protocol",
-  "codex-utils-string",
-@@ -2888,7 +2888,7 @@ dependencies = [
+  "codex-protocol-test-support",
+@@ -3026,7 +3026,7 @@ dependencies = [
  
  [[package]]
  name = "codex-core"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "arc-swap",
-@@ -3026,7 +3026,7 @@ dependencies = [
+@@ -3191,7 +3191,7 @@ dependencies = [
  
  [[package]]
  name = "codex-core-api"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-analytics",
   "codex-app-server-protocol",
-@@ -3049,7 +3049,7 @@ dependencies = [
+@@ -3215,7 +3215,7 @@ dependencies = [
  
  [[package]]
  name = "codex-core-plugin-common"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-utils-absolute-path",
   "semver",
-@@ -3060,7 +3060,7 @@ dependencies = [
+@@ -3226,7 +3226,7 @@ dependencies = [
  
  [[package]]
  name = "codex-core-plugins"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
-  "chrono",
-@@ -3116,7 +3116,7 @@ dependencies = [
+  "base64 0.22.1",
+@@ -3288,7 +3288,7 @@ dependencies = [
  
  [[package]]
  name = "codex-diagnostics"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "libc",
   "pretty_assertions",
-@@ -3124,7 +3124,7 @@ dependencies = [
+@@ -3296,7 +3296,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-direct-tool-timing"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "codex-utils-critical-path",
+  "pretty_assertions",
+@@ -3307,7 +3307,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-environment-id"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "anyhow",
+  "codex-protocol",
+@@ -3321,7 +3321,7 @@ dependencies = [
  
  [[package]]
  name = "codex-exec"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "assert_cmd",
-@@ -3176,7 +3176,7 @@ dependencies = [
+@@ -3376,7 +3376,7 @@ dependencies = [
  
  [[package]]
  name = "codex-exec-server"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "arc-swap",
-@@ -3244,7 +3244,7 @@ dependencies = [
+@@ -3451,7 +3451,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-exec-server-cli"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "anyhow",
+  "assert_matches",
+@@ -3495,7 +3495,7 @@ dependencies = [
  
  [[package]]
  name = "codex-exec-server-protocol"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "base64 0.22.1",
   "codex-file-system",
-@@ -3260,7 +3260,7 @@ dependencies = [
+@@ -3513,7 +3513,7 @@ dependencies = [
  
  [[package]]
  name = "codex-exec-server-test-support"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "codex-exec-server",
-@@ -3275,7 +3275,7 @@ dependencies = [
+@@ -3528,7 +3528,7 @@ dependencies = [
  
  [[package]]
  name = "codex-execpolicy"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "clap",
-@@ -3293,7 +3293,7 @@ dependencies = [
+@@ -3547,7 +3547,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-execpolicy-rules"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "caseless",
+  "codex-utils-absolute-path",
+@@ -3560,7 +3560,7 @@ dependencies = [
  
  [[package]]
  name = "codex-experimental-api-macros"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "proc-macro2",
   "quote",
-@@ -3302,7 +3302,7 @@ dependencies = [
+@@ -3569,7 +3569,7 @@ dependencies = [
  
  [[package]]
  name = "codex-extension-api"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-api",
   "codex-config",
-@@ -3324,7 +3324,7 @@ dependencies = [
+@@ -3592,7 +3592,7 @@ dependencies = [
  
  [[package]]
  name = "codex-extension-items"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-utils-absolute-path",
   "pretty_assertions",
-@@ -3336,7 +3336,7 @@ dependencies = [
+@@ -3605,7 +3605,7 @@ dependencies = [
  
  [[package]]
  name = "codex-external-agent-migration"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "chrono",
   "codex-analytics",
-@@ -3366,7 +3366,7 @@ dependencies = [
+@@ -3636,7 +3636,7 @@ dependencies = [
  
  [[package]]
  name = "codex-features"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
-  "codex-network-proxy",
+  "codex-network-policy-types",
   "codex-protocol",
-@@ -3379,7 +3379,7 @@ dependencies = [
+@@ -3650,7 +3650,7 @@ dependencies = [
  
  [[package]]
  name = "codex-feedback"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "bytes",
-@@ -3404,7 +3404,7 @@ dependencies = [
+@@ -3678,7 +3678,7 @@ dependencies = [
  
  [[package]]
  name = "codex-file-search"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "clap",
-@@ -3420,7 +3420,7 @@ dependencies = [
+@@ -3695,7 +3695,7 @@ dependencies = [
  
  [[package]]
  name = "codex-file-system"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "bytes",
   "codex-protocol",
-@@ -3432,7 +3432,7 @@ dependencies = [
+@@ -3709,7 +3709,7 @@ dependencies = [
  
  [[package]]
  name = "codex-file-watcher"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "notify",
   "pretty_assertions",
-@@ -3443,7 +3443,7 @@ dependencies = [
+@@ -3720,7 +3720,7 @@ dependencies = [
  
  [[package]]
  name = "codex-git-attribution"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-backend-client",
   "codex-extension-api",
-@@ -3456,7 +3456,7 @@ dependencies = [
+@@ -3737,7 +3737,7 @@ dependencies = [
  
  [[package]]
  name = "codex-git-utils"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "chrono",
-@@ -3483,7 +3483,7 @@ dependencies = [
+@@ -3765,7 +3765,7 @@ dependencies = [
  
  [[package]]
  name = "codex-goal-extension"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "chrono",
-@@ -3508,7 +3508,7 @@ dependencies = [
+@@ -3790,7 +3790,7 @@ dependencies = [
  
  [[package]]
  name = "codex-guardian-context"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-context-fragments",
   "codex-history",
-@@ -3519,7 +3519,7 @@ dependencies = [
+@@ -3806,7 +3806,7 @@ dependencies = [
  
  [[package]]
  name = "codex-guardian-reviewer"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "codex-analytics",
-@@ -3544,7 +3544,7 @@ dependencies = [
+@@ -3844,7 +3844,7 @@ dependencies = [
  
  [[package]]
  name = "codex-guardian-v2"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
-  "codex-analytics",
-@@ -3580,7 +3580,7 @@ dependencies = [
+  "base64 0.22.1",
+@@ -3889,7 +3889,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-guardian-v3"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "anyhow",
+  "chrono",
+@@ -3930,7 +3930,7 @@ dependencies = [
  
  [[package]]
  name = "codex-history"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "codex-protocol",
-@@ -3592,7 +3592,7 @@ dependencies = [
+@@ -3946,7 +3946,7 @@ dependencies = [
  
  [[package]]
  name = "codex-history-notes-extension"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-analytics",
   "codex-client",
-@@ -3617,7 +3617,7 @@ dependencies = [
+@@ -3974,7 +3974,7 @@ dependencies = [
  
  [[package]]
  name = "codex-home"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-extension-api",
   "codex-utils-absolute-path",
-@@ -3629,7 +3629,7 @@ dependencies = [
+@@ -3986,7 +3986,7 @@ dependencies = [
  
  [[package]]
  name = "codex-hooks"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "async-channel",
-@@ -3657,7 +3657,7 @@ dependencies = [
+@@ -4016,7 +4016,7 @@ dependencies = [
  
  [[package]]
  name = "codex-http-client"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "bytes",
   "codex-utils-cargo-bin",
-@@ -3693,7 +3693,7 @@ dependencies = [
+@@ -4057,7 +4057,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-http-headers-helper"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "anyhow",
+  "codex-utils-process",
+@@ -4070,7 +4070,7 @@ dependencies = [
  
  [[package]]
  name = "codex-image-generation-extension"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "base64 0.22.1",
   "codex-api",
-@@ -3721,7 +3721,7 @@ dependencies = [
+@@ -4101,7 +4101,7 @@ dependencies = [
  
  [[package]]
  name = "codex-install-context"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-utils-absolute-path",
   "codex-utils-home-dir",
-@@ -3734,7 +3734,7 @@ dependencies = [
+@@ -4114,7 +4114,7 @@ dependencies = [
  
  [[package]]
  name = "codex-keyring-store"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "keyring",
   "pretty_assertions",
-@@ -3745,7 +3745,7 @@ dependencies = [
+@@ -4125,7 +4125,7 @@ dependencies = [
  
  [[package]]
  name = "codex-linux-sandbox"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
+  "async-lock",
   "clap",
-  "codex-core",
-@@ -3773,7 +3773,7 @@ dependencies = [
+@@ -4161,7 +4161,7 @@ dependencies = [
  
  [[package]]
  name = "codex-lmstudio"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-core",
   "codex-http-client",
-@@ -3787,7 +3787,7 @@ dependencies = [
+@@ -4176,7 +4176,7 @@ dependencies = [
  
  [[package]]
  name = "codex-login"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "base64 0.22.1",
-@@ -3831,7 +3831,7 @@ dependencies = [
+@@ -4225,7 +4225,7 @@ dependencies = [
  
  [[package]]
  name = "codex-mcp"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "arc-swap",
-@@ -3871,7 +3871,7 @@ dependencies = [
+@@ -4281,7 +4281,7 @@ dependencies = [
  
  [[package]]
  name = "codex-mcp-extension"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "axum",
-@@ -3904,7 +3904,7 @@ dependencies = [
+@@ -4314,7 +4314,7 @@ dependencies = [
  
  [[package]]
  name = "codex-memories-extension"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-core",
   "codex-extension-api",
-@@ -3926,7 +3926,7 @@ dependencies = [
+@@ -4336,7 +4336,7 @@ dependencies = [
  
  [[package]]
  name = "codex-memories-read"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-protocol",
   "codex-shell-command",
-@@ -3936,7 +3936,7 @@ dependencies = [
+@@ -4346,7 +4346,7 @@ dependencies = [
  
  [[package]]
  name = "codex-memories-write"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
-  "chrono",
-@@ -3973,7 +3973,7 @@ dependencies = [
+  "base64 0.22.1",
+@@ -4386,7 +4386,7 @@ dependencies = [
  
  [[package]]
  name = "codex-mermaid"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "insta",
   "pretty_assertions",
-@@ -3982,7 +3982,7 @@ dependencies = [
+@@ -4395,7 +4395,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-message-board"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "base64 0.22.1",
+  "caseless",
+@@ -4421,7 +4421,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-message-board-mcp"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "anyhow",
+  "axum",
+@@ -4454,7 +4454,7 @@ dependencies = [
  
  [[package]]
  name = "codex-message-history"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-config",
   "memchr",
-@@ -3996,7 +3996,7 @@ dependencies = [
+@@ -4468,7 +4468,7 @@ dependencies = [
  
  [[package]]
  name = "codex-model-provider"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
+  "anyhow",
   "base64 0.22.1",
-  "chrono",
-@@ -4029,7 +4029,7 @@ dependencies = [
+@@ -4508,7 +4508,7 @@ dependencies = [
  
  [[package]]
  name = "codex-model-provider-info"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-client",
-  "codex-protocol",
-@@ -4047,7 +4047,7 @@ dependencies = [
+  "codex-http-client",
+@@ -4526,7 +4526,7 @@ dependencies = [
  
  [[package]]
  name = "codex-models-manager"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "chrono",
   "codex-http-client",
-@@ -4066,7 +4066,7 @@ dependencies = [
+@@ -4547,7 +4547,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-multi-env-copy-file"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "anyhow",
+  "codex-config",
+@@ -4573,7 +4573,7 @@ dependencies = [
  
  [[package]]
  name = "codex-mxc-sandbox"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
-  "appcontainer_common",
-@@ -4088,7 +4088,7 @@ dependencies = [
+  "codex-network-proxy",
+@@ -4593,7 +4593,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-network-policy-types"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "schemars 0.8.22",
+  "serde",
+@@ -4601,7 +4601,7 @@ dependencies = [
  
  [[package]]
  name = "codex-network-proxy"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
-  "base64 0.22.1",
-@@ -4137,7 +4137,7 @@ dependencies = [
+  "aws-credential-types",
+@@ -4655,7 +4655,7 @@ dependencies = [
  
  [[package]]
  name = "codex-ollama"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "assert_matches",
   "async-stream",
-@@ -4157,7 +4157,7 @@ dependencies = [
+@@ -4676,7 +4676,7 @@ dependencies = [
  
  [[package]]
  name = "codex-otel"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
+  "arc-swap",
   "bytes",
-  "chrono",
-@@ -4194,7 +4194,7 @@ dependencies = [
+@@ -4719,7 +4719,7 @@ dependencies = [
  
  [[package]]
  name = "codex-otel-trace-websocket"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "axum",
-@@ -4205,7 +4205,7 @@ dependencies = [
+@@ -4730,7 +4730,7 @@ dependencies = [
  
  [[package]]
  name = "codex-plugin"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-config",
   "codex-core-plugin-common",
-@@ -4220,7 +4220,7 @@ dependencies = [
+@@ -4745,7 +4745,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-plugin-archive-verification"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "anyhow",
+  "app_test_support",
+@@ -4774,7 +4774,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-plugin-host"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "codex-utils-cargo-bin",
+  "codex-utils-process",
+@@ -4791,7 +4791,7 @@ dependencies = [
  
  [[package]]
  name = "codex-process-hardening"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "libc",
   "pretty_assertions",
-@@ -4228,7 +4228,7 @@ dependencies = [
+@@ -4799,7 +4799,7 @@ dependencies = [
  
  [[package]]
  name = "codex-prompts"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "codex-collaboration-mode-templates",
-@@ -4245,7 +4245,7 @@ dependencies = [
+@@ -4819,7 +4819,7 @@ dependencies = [
  
  [[package]]
  name = "codex-protocol"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "chardetng",
-@@ -4289,7 +4289,7 @@ dependencies = [
+@@ -4867,14 +4867,14 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-protocol-test-support"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "codex-protocol",
+ ]
  
  [[package]]
  name = "codex-queue-extension"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "codex-core",
-@@ -4310,7 +4310,7 @@ dependencies = [
+@@ -4896,7 +4896,7 @@ dependencies = [
  
  [[package]]
  name = "codex-realtime-webrtc"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "codex-build-info",
-@@ -4328,7 +4328,7 @@ dependencies = [
+@@ -4915,7 +4915,7 @@ dependencies = [
  
  [[package]]
  name = "codex-response-debug-context"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "base64 0.22.1",
   "codex-api",
-@@ -4339,7 +4339,7 @@ dependencies = [
+@@ -4927,7 +4927,7 @@ dependencies = [
  
  [[package]]
  name = "codex-responses-api-proxy"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
-  "clap",
-@@ -4356,7 +4356,7 @@ dependencies = [
+  "bytes",
+@@ -4951,7 +4951,7 @@ dependencies = [
  
  [[package]]
  name = "codex-rmcp-client"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "axum",
-@@ -4405,7 +4405,7 @@ dependencies = [
+@@ -5004,7 +5004,7 @@ dependencies = [
  
  [[package]]
  name = "codex-rollout"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "chrono",
-@@ -4433,7 +4433,7 @@ dependencies = [
+@@ -5038,7 +5038,7 @@ dependencies = [
  
  [[package]]
  name = "codex-rollout-trace"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "codex-code-mode",
-@@ -4449,7 +4449,7 @@ dependencies = [
+@@ -5057,7 +5057,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-runtime-agent-instance"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "base64 0.22.1",
+  "bytes",
+@@ -5086,7 +5086,7 @@ dependencies = [
  
  [[package]]
  name = "codex-sandboxing"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "codex-mxc-sandbox",
-@@ -4476,7 +4476,7 @@ dependencies = [
+@@ -5114,7 +5114,7 @@ dependencies = [
  
  [[package]]
  name = "codex-secrets"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "age",
   "anyhow",
-@@ -4497,7 +4497,7 @@ dependencies = [
+@@ -5135,7 +5135,7 @@ dependencies = [
  
  [[package]]
  name = "codex-shell-command"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "base64 0.22.1",
-@@ -4520,7 +4520,7 @@ dependencies = [
- 
- [[package]]
- name = "codex-shell-escalation"
--version = "0.0.0"
-+version = "0.160.0-meshagent.1"
- dependencies = [
-  "anyhow",
-  "clap",
-@@ -4540,7 +4540,7 @@ dependencies = [
+@@ -5158,7 +5158,7 @@ dependencies = [
  
  [[package]]
  name = "codex-skills"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-protocol",
   "codex-shell-command",
-@@ -4557,7 +4557,7 @@ dependencies = [
+@@ -5175,7 +5175,7 @@ dependencies = [
  
  [[package]]
  name = "codex-skills-extension"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "assert_matches",
   "blake3",
-@@ -4594,7 +4594,7 @@ dependencies = [
+@@ -5214,7 +5214,7 @@ dependencies = [
  
  [[package]]
  name = "codex-state"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "chrono",
-@@ -4620,7 +4620,7 @@ dependencies = [
+@@ -5245,7 +5245,7 @@ dependencies = [
  
  [[package]]
- name = "codex-stdio-to-uds"
+ name = "codex-statsig"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
-  "codex-uds",
-@@ -4632,7 +4632,7 @@ dependencies = [
+  "bytes",
+@@ -5268,7 +5268,7 @@ dependencies = [
  
  [[package]]
  name = "codex-tcp-tunnel"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "bytes",
-@@ -4653,7 +4653,7 @@ dependencies = [
+@@ -5294,7 +5294,7 @@ dependencies = [
  
  [[package]]
  name = "codex-terminal-detection"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "pretty_assertions",
-  "tracing",
-@@ -4661,7 +4661,7 @@ dependencies = [
+  "supports-color 3.0.2",
+@@ -5303,7 +5303,7 @@ dependencies = [
  
  [[package]]
  name = "codex-test-binary-support"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-arg0",
   "tempfile",
-@@ -4669,7 +4669,7 @@ dependencies = [
+@@ -5311,7 +5311,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-thread-context-ids"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "codex-protocol",
+  "codex-thread-context-ids-test-support",
+@@ -5321,14 +5321,14 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-thread-context-ids-test-support"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "codex-thread-context-ids",
+ ]
  
  [[package]]
  name = "codex-thread-manager-sample"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "clap",
-@@ -4680,7 +4680,7 @@ dependencies = [
+@@ -5339,7 +5339,7 @@ dependencies = [
  
  [[package]]
  name = "codex-thread-store"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
+  "caseless",
   "chrono",
-  "codex-app-server-protocol",
-@@ -4711,7 +4711,7 @@ dependencies = [
+@@ -5372,14 +5372,14 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-tool-call-id"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "serde",
+ ]
  
  [[package]]
  name = "codex-tools"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "bitflags 2.13.1",
-  "codex-code-mode",
-@@ -4737,7 +4737,7 @@ dependencies = [
+  "codex-attachment-store",
+@@ -5405,7 +5405,7 @@ dependencies = [
  
  [[package]]
  name = "codex-tui"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "app_test_support",
-@@ -4863,7 +4863,7 @@ dependencies = [
+@@ -5549,7 +5549,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-turn-milestones"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "codex-protocol",
+  "pretty_assertions",
+@@ -5557,7 +5557,7 @@ dependencies = [
  
  [[package]]
  name = "codex-uds"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "async-io",
   "libc",
-@@ -4877,7 +4877,7 @@ dependencies = [
+@@ -5571,7 +5571,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-user-input"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "anyhow",
+  "codex-protocol",
+@@ -5585,7 +5585,7 @@ dependencies = [
  
  [[package]]
  name = "codex-user-verification"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "base64 0.22.1",
-  "core-foundation 0.10.1",
-@@ -4897,7 +4897,7 @@ dependencies = [
+  "block2",
+@@ -5606,7 +5606,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-absolute-path"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "dirs",
   "dunce",
-@@ -4911,14 +4911,14 @@ dependencies = [
+@@ -5620,14 +5620,14 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-approval-presets"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-protocol",
  ]
@@ -1191,170 +1351,198 @@ index 19885ae..cfbe42d 100644
  [[package]]
  name = "codex-utils-audio"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "base64 0.22.1",
   "codex-protocol",
-@@ -4932,7 +4932,7 @@ dependencies = [
+@@ -5641,7 +5641,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-cache"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "lru",
   "sha1 0.10.6",
-@@ -4941,7 +4941,7 @@ dependencies = [
+@@ -5650,7 +5650,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-utils-cached-str"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "schemars 0.8.22",
+  "serde",
+@@ -5661,7 +5661,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-cargo-bin"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "assert_cmd",
   "runfiles",
-@@ -4950,7 +4950,7 @@ dependencies = [
+@@ -5670,7 +5670,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-cli"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "clap",
   "codex-protocol",
-@@ -4962,15 +4962,15 @@ dependencies = [
+@@ -5682,25 +5682,25 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-utils-critical-path"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "pretty_assertions",
+ ]
  
  [[package]]
  name = "codex-utils-elapsed"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  
  [[package]]
  name = "codex-utils-fuzzy-match"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "nucleo",
+ ]
  
  [[package]]
  name = "codex-utils-git-discovery"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-git-utils",
   "codex-utils-absolute-path",
-@@ -4983,7 +4983,7 @@ dependencies = [
+@@ -5713,14 +5713,14 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-utils-head-tail-buffer"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "pretty_assertions",
+ ]
  
  [[package]]
  name = "codex-utils-home-dir"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-utils-absolute-path",
   "dirs",
-@@ -4993,7 +4993,7 @@ dependencies = [
+@@ -5730,7 +5730,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-image"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "base64 0.22.1",
-  "codex-utils-cache",
-@@ -5007,7 +5007,7 @@ dependencies = [
+  "blake3",
+@@ -5746,7 +5746,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-json-to-toml"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "pretty_assertions",
   "serde_json",
-@@ -5016,7 +5016,7 @@ dependencies = [
+@@ -5755,7 +5755,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-utils-model-facing-id"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "blake3",
+  "pretty_assertions",
+@@ -5768,7 +5768,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-oss"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
-  "codex-core",
+  "codex-http-client",
   "codex-lmstudio",
-@@ -5026,7 +5026,7 @@ dependencies = [
+@@ -5780,7 +5780,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-output-truncation"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-protocol",
   "codex-utils-string",
-@@ -5035,7 +5035,7 @@ dependencies = [
+@@ -5790,7 +5790,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-path"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-utils-absolute-path",
   "dunce",
-@@ -5046,7 +5046,7 @@ dependencies = [
+@@ -5801,7 +5801,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-path-uri"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "base64 0.22.1",
   "codex-utils-absolute-path",
-@@ -5062,7 +5062,7 @@ dependencies = [
+@@ -5817,7 +5817,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-plugins"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
-  "codex-exec-server",
   "codex-exec-server-protocol",
-@@ -5076,7 +5076,7 @@ dependencies = [
+  "codex-utils-absolute-path",
+@@ -5827,7 +5827,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-process"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "pretty_assertions",
   "tokio",
-@@ -5084,7 +5084,7 @@ dependencies = [
+@@ -5835,7 +5835,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-pty"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
-  "ctor 0.6.3",
-@@ -5102,7 +5102,7 @@ dependencies = [
- 
- [[package]]
- name = "codex-utils-readiness"
--version = "0.0.0"
-+version = "0.160.0-meshagent.1"
- dependencies = [
-  "assert_matches",
-  "thiserror 2.0.18",
-@@ -5112,7 +5112,7 @@ dependencies = [
+  "codex-utils-cargo-bin",
+@@ -5855,7 +5855,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-redacted-string"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "schemars 0.8.22",
   "serde",
-@@ -5120,14 +5120,14 @@ dependencies = [
+@@ -5863,14 +5863,14 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-rustls-provider"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "rustls",
  ]
@@ -1362,25 +1550,25 @@ index 19885ae..cfbe42d 100644
  [[package]]
  name = "codex-utils-sandbox-summary"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-protocol",
   "codex-utils-absolute-path",
-@@ -5137,7 +5137,7 @@ dependencies = [
+@@ -5880,7 +5880,7 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-sleep-inhibitor"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "core-foundation 0.9.4",
   "libc",
-@@ -5147,14 +5147,14 @@ dependencies = [
+@@ -5890,14 +5890,14 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-stream-parser"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "pretty_assertions",
  ]
@@ -1388,16 +1576,16 @@ index 19885ae..cfbe42d 100644
  [[package]]
  name = "codex-utils-string"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "pretty_assertions",
   "regex-lite",
-@@ -5164,14 +5164,14 @@ dependencies = [
+@@ -5907,14 +5907,14 @@ dependencies = [
  
  [[package]]
  name = "codex-utils-template"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "pretty_assertions",
  ]
@@ -1405,106 +1593,114 @@ index 19885ae..cfbe42d 100644
  [[package]]
  name = "codex-v8-poc"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "pretty_assertions",
   "v8",
-@@ -5179,7 +5179,7 @@ dependencies = [
+@@ -5922,7 +5922,7 @@ dependencies = [
  
  [[package]]
  name = "codex-voice-host"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "codex-install-context",
-@@ -5206,7 +5206,7 @@ dependencies = [
+@@ -5949,7 +5949,7 @@ dependencies = [
  
  [[package]]
  name = "codex-web-search-extension"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-api",
   "codex-core",
-@@ -5228,7 +5228,7 @@ dependencies = [
+@@ -5973,7 +5973,7 @@ dependencies = [
  
  [[package]]
  name = "codex-websocket-auth"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "base64 0.22.1",
-@@ -5247,7 +5247,7 @@ dependencies = [
+@@ -5992,7 +5992,7 @@ dependencies = [
  
  [[package]]
  name = "codex-websocket-client"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "codex-http-client",
   "codex-utils-rustls-provider",
-@@ -5263,7 +5263,7 @@ dependencies = [
+@@ -6009,7 +6009,7 @@ dependencies = [
  
  [[package]]
  name = "codex-windows-sandbox"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "base64 0.22.1",
-@@ -5291,7 +5291,7 @@ dependencies = [
+@@ -6039,7 +6039,7 @@ dependencies = [
  
  [[package]]
  name = "codex-windows-sandbox-service"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "codex-cloud-config",
-@@ -5308,7 +5308,7 @@ dependencies = [
+@@ -6057,14 +6057,14 @@ dependencies = [
+ 
+ [[package]]
+ name = "codex-windows-sandbox-test-support"
+-version = "0.0.0"
++version = "0.175.0-meshagent.1"
+ dependencies = [
+  "dirs",
+ ]
  
  [[package]]
  name = "codex-workload-identity"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
+  "base64 0.22.1",
   "codex-http-client",
-  "pretty_assertions",
-@@ -5323,7 +5323,7 @@ dependencies = [
+@@ -6086,7 +6086,7 @@ dependencies = [
  
  [[package]]
  name = "codex-worktree"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "codex-git-utils",
-@@ -5563,7 +5563,7 @@ dependencies = [
+@@ -6361,7 +6361,7 @@ dependencies = [
  
  [[package]]
  name = "core_test_support"
 -version = "0.0.0"
-+version = "0.160.0-meshagent.1"
++version = "0.175.0-meshagent.1"
  dependencies = [
   "anyhow",
   "assert_cmd",
 diff --git a/codex-rs/Cargo.toml b/codex-rs/Cargo.toml
-index 1a60bc3..d2f5521 100644
+index 4975b8c8..2389fb31 100644
 --- a/codex-rs/Cargo.toml
 +++ b/codex-rs/Cargo.toml
-@@ -158,7 +158,7 @@ members = [
+@@ -179,7 +179,7 @@ members = [
  resolver = "2"
  
  [workspace.package]
--version = "0.160.0"
-+version = "0.160.0-meshagent.1"
+-version = "0.175.0"
++version = "0.175.0-meshagent.1"
  # Track the edition for all workspace crates in one place. Individual
  # crates can still override this value, but keeping it here means new
  # crates created with `cargo new -w ...` automatically inherit the 2024
 diff --git a/codex-rs/cli/src/bin/logs_client.rs b/codex-rs/cli/src/bin/logs_client.rs
-index 32ef932..e6227a7 100644
+index e959c33d..60981ad9 100644
 --- a/codex-rs/cli/src/bin/logs_client.rs
 +++ b/codex-rs/cli/src/bin/logs_client.rs
 @@ -17,7 +17,7 @@ use owo_colors::OwoColorize;
@@ -1517,12 +1713,12 @@ index 32ef932..e6227a7 100644
      codex_home: Option<PathBuf>,
  
 diff --git a/codex-rs/cli/src/main.rs b/codex-rs/cli/src/main.rs
-index bdd7771..ec4ae46 100644
+index b4e49287..3e4e5ef2 100644
 --- a/codex-rs/cli/src/main.rs
 +++ b/codex-rs/cli/src/main.rs
-@@ -107,18 +107,17 @@ use codex_protocol::protocol::AskForApproval;
+@@ -107,18 +107,17 @@ use codex_protocol::auth::AuthMode;
+ use codex_protocol::protocol::AskForApproval;
  use codex_protocol::user_input::UserInput;
- use codex_terminal_detection::TerminalName;
  
 -/// Codex CLI
 +/// MeshAgent Codex
@@ -1545,28 +1741,24 @@ index bdd7771..ec4ae46 100644
      override_usage = "codex [OPTIONS] [PROMPT]\n       codex [OPTIONS] <COMMAND> [ARGS]"
  )]
 diff --git a/codex-rs/cli/src/snapshots/codex__exec_server_args_tests__exec_server_help_documents_remote_options.snap b/codex-rs/cli/src/snapshots/codex__exec_server_args_tests__exec_server_help_documents_remote_options.snap
-index 2010b1e..11e178d 100644
+index 3638e638..c1ae3012 100644
 --- a/codex-rs/cli/src/snapshots/codex__exec_server_args_tests__exec_server_help_documents_remote_options.snap
 +++ b/codex-rs/cli/src/snapshots/codex__exec_server_args_tests__exec_server_help_documents_remote_options.snap
-@@ -13,9 +13,9 @@ Commands:
- Options:
+@@ -14,7 +14,7 @@ Options:
    -c, --config <key=value>
-           Override a configuration value that would otherwise be loaded from
--          `~/.codex/config.toml`. Use a dotted path (`foo.bar.baz`) to override
--          nested values. The `value` portion is parsed as TOML. If it fails to
--          parse as TOML, the raw string is used as a literal.
-+          `~/.meshagent/codex/config.toml`. Use a dotted path (`foo.bar.baz`) to
-+          override nested values. The `value` portion is parsed as TOML. If it
-+          fails to parse as TOML, the raw string is used as a literal.
+           Deprecated. Override a legacy configuration key.
  
-           Examples: - `-c model="o3"` - `-c
-           'sandbox_permissions=["disk-full-read-access"]'` - `-c
+-          Prefer a dedicated flag or set the key in `config.toml`. Use dotted
++          Prefer a dedicated flag or set the key in `~/.meshagent/codex/config.toml`. Use dotted
+           paths for nested keys. Values are parsed as TOML or, if parsing fails,
+           as literal strings.
+ 
 diff --git a/codex-rs/cli/tests/sandbox_cloud_config.rs b/codex-rs/cli/tests/sandbox_cloud_config.rs
-index 81fbf07..56379d0 100644
+index cd29c0dc..30207ed0 100644
 --- a/codex-rs/cli/tests/sandbox_cloud_config.rs
 +++ b/codex-rs/cli/tests/sandbox_cloud_config.rs
-@@ -141,7 +141,7 @@ async fn sandbox_fetches_and_enforces_cloud_managed_permission_profile() -> Resu
-     if !nested_macos_sandbox_unavailable {
+@@ -177,7 +177,7 @@ async fn run_cloud_sandbox(args: &[&str], bundle: Value) -> Result<Option<TempDi
+     if !nested_sandbox_unavailable {
          assert!(
              String::from_utf8(output.stdout)?.starts_with("codex"),
 -            "expected the sandboxed Codex version command to run",
@@ -1575,7 +1767,7 @@ index 81fbf07..56379d0 100644
      }
  
 diff --git a/codex-rs/tui/src/app/snapshots/codex_tui__app__owned_transcript__empty_state_animation_tests__fresh_thread_header.snap b/codex-rs/tui/src/app/snapshots/codex_tui__app__owned_transcript__empty_state_animation_tests__fresh_thread_header.snap
-index 1261499..2e0792f 100644
+index 789d6e4b..b2d1a931 100644
 --- a/codex-rs/tui/src/app/snapshots/codex_tui__app__owned_transcript__empty_state_animation_tests__fresh_thread_header.snap
 +++ b/codex-rs/tui/src/app/snapshots/codex_tui__app__owned_transcript__empty_state_animation_tests__fresh_thread_header.snap
 @@ -4,7 +4,7 @@ expression: "format!(\"enabled:\\n{}\\n---\\ndisabled:\\n{}\", text(after), text
@@ -1583,21 +1775,37 @@ index 1261499..2e0792f 100644
  enabled:
  
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
       /tmp/project
  
-   Pull up a prompt.
+ 
 @@ -50,7 +50,7 @@ enabled:
  ---
  disabled:
  
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
       /tmp/project
  
-   Pull up a prompt.
+ 
+diff --git a/codex-rs/tui/src/app/snapshots/codex_tui__app__sidebar_subagents__status__tests__watch_only_subagent.snap b/codex-rs/tui/src/app/snapshots/codex_tui__app__sidebar_subagents__status__tests__watch_only_subagent.snap
+index dd175843..22814d04 100644
+--- a/codex-rs/tui/src/app/snapshots/codex_tui__app__sidebar_subagents__status__tests__watch_only_subagent.snap
++++ b/codex-rs/tui/src/app/snapshots/codex_tui__app__sidebar_subagents__status__tests__watch_only_subagent.snap
+@@ -3,9 +3,9 @@ source: tui/src/app/sidebar_agent_status_tests.rs
+ expression: "crate::chatwidget::tests::helpers::normalize_agent_center_snapshot(screen.replace(&child.to_string(),\n\"[agent id]\"))"
+ ---
+                                                                                                                        │ reviewer      ×                                      +  ›
+-  >_ OpenAI Codex (v0.0.0)                                                                                             │esc back to agents · Watch only
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)                                                                            │esc back to agents · Watch only
+      /tmp/project                                                                                                      │
+-                                                                                                                       │  >_ OpenAI Codex (v0.0.0)
++                                                                                                                       │  >_ MeshAgent Codex (v0.175.0-meshagent.1)
+   To get started, describe a task or try one of these commands:                                                        │     /
+                                                                                                                        │
+   /init - create an AGENTS.md file with instructions for Codex                                                         │
 diff --git a/codex-rs/tui/src/app/snapshots/codex_tui__app__tests__app_server_thread_replacement_clears_previous_transcript_before_replay-2.snap b/codex-rs/tui/src/app/snapshots/codex_tui__app__tests__app_server_thread_replacement_clears_previous_transcript_before_replay-2.snap
-index 8aa1bca..5e5157c 100644
+index 8aa1bca7..4fec898b 100644
 --- a/codex-rs/tui/src/app/snapshots/codex_tui__app__tests__app_server_thread_replacement_clears_previous_transcript_before_replay-2.snap
 +++ b/codex-rs/tui/src/app/snapshots/codex_tui__app__tests__app_server_thread_replacement_clears_previous_transcript_before_replay-2.snap
 @@ -1,10 +1,9 @@
@@ -1608,15 +1816,41 @@ index 8aa1bca..5e5157c 100644
  ---
  
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
       <thread cwd>
  
  
+diff --git a/codex-rs/tui/src/app/tests.rs b/codex-rs/tui/src/app/tests.rs
+index e85509fe..ab14657c 100644
+--- a/codex-rs/tui/src/app/tests.rs
++++ b/codex-rs/tui/src/app/tests.rs
+@@ -9047,7 +9047,7 @@ async fn ctrl_l_preserves_the_transcript_and_draft_after_clearing_the_screen() -
+     let compact = transcript_composer::buffer_text(
+         crate::custom_terminal::test_support::last_rendered_buffer(&tui.terminal),
+     );
+-    assert!(compact.contains("OpenAI Codex"));
++    assert!(compact.contains("MeshAgent Codex"));
+     assert!(compact.contains("New exchange"));
+     assert!(!compact.contains("Earlier exchange"));
+     let ctrl_t = KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL);
+diff --git a/codex-rs/tui/src/app/tests/new_session_tests.rs b/codex-rs/tui/src/app/tests/new_session_tests.rs
+index 10b77b1d..1ba1dad8 100644
+--- a/codex-rs/tui/src/app/tests/new_session_tests.rs
++++ b/codex-rs/tui/src/app/tests/new_session_tests.rs
+@@ -398,7 +398,7 @@ async fn cloud_fresh_session_refreshes_account_without_project_config() -> Resul
+             .join("\n");
+         insta::allow_duplicates! {
+             insta::assert_snapshot!(normalize_snapshot_paths(history).trim(), @"
+-            >_ OpenAI Codex (v0.0.0)
++            >_ MeshAgent Codex (v0.175.0-meshagent.1)
+                  /tmp/project
+             ");
+         }
 diff --git a/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs b/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs
-index 0fbf795..8d470f8 100644
+index ab579602..e4bda4e3 100644
 --- a/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs
 +++ b/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs
-@@ -2717,7 +2717,7 @@ async fn underfilled_scrollback_fetches_older_pages_without_opening_the_transcri
+@@ -6144,7 +6144,7 @@ async fn underfilled_scrollback_fetches_older_pages_without_opening_the_transcri
          overlay.set_highlight_cell(Some(0));
          let partial = render_overlay(overlay);
          assert!(partial.contains("Earlier messages available."));
@@ -1625,7 +1859,7 @@ index 0fbf795..8d470f8 100644
          assert!(!partial.contains("This is a test announcement"));
          assert!(!partial.contains('%'));
  
-@@ -2727,7 +2727,7 @@ async fn underfilled_scrollback_fetches_older_pages_without_opening_the_transcri
+@@ -6154,7 +6154,7 @@ async fn underfilled_scrollback_fetches_older_pages_without_opening_the_transcri
          )?;
          let loading = render_overlay(overlay);
          assert!(loading.contains("Loading earlier messages…"));
@@ -1634,7 +1868,7 @@ index 0fbf795..8d470f8 100644
          assert!(!loading.contains('%'));
      } else {
          panic!("expected transcript overlay");
-@@ -3249,7 +3249,10 @@ async fn managed_worktree_transitions_bind_owner_and_preserve_only_fork_history(
+@@ -6737,7 +6737,10 @@ async fn managed_worktree_transitions_bind_owner_and_preserve_only_fork_history(
      let project_pool = dunce::canonicalize(root.path())?.join("project-pool");
      fs::create_dir_all(&home)?;
      fs::create_dir_all(source.join(".codex"))?;
@@ -1646,7 +1880,7 @@ index 0fbf795..8d470f8 100644
      crate::legacy_core::config::set_project_trust_level(
          &home,
          &source,
-@@ -3331,7 +3334,7 @@ model_reasoning_effort = "low"
+@@ -6819,7 +6822,7 @@ model_reasoning_effort = "low"
      let contents = fs::read_to_string(&host_config)?;
      fs::write(
          host_config,
@@ -1656,20 +1890,18 @@ index 0fbf795..8d470f8 100644
      let original = app.chat_widget.thread_id().expect("original thread");
      server.thread_inject_items(original, vec![serde_json::from_value(serde_json::json!({
 diff --git a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__active_reconnect__unavailable_conversation.snap b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__active_reconnect__unavailable_conversation.snap
-index 335071a..4cd69e1 100644
+index b3e67c62..e96303ce 100644
 --- a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__active_reconnect__unavailable_conversation.snap
 +++ b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__active_reconnect__unavailable_conversation.snap
-@@ -4,7 +4,7 @@ expression: "format!(\"{history}\\n{}\",\nrender_bottom_popup(&app.chat_widget,\
+@@ -4,5 +4,5 @@ expression: "format!(\"{history}\\n{}\",\nrender_bottom_popup(&app.chat_widget,\
  ---
  • This conversation is unavailable. Its cached transcript and draft remain here; input is paused. Open the agent picker or return to the parent to continue.
  ⚠ A background Codex service is running v2.0.0, different from your Codex CLI
 -  v0.0.0.
-+  v0.160.0-meshagent.1.
++  v0.175.0-meshagent.1.
  › unavailable draft
- 
-   gpt-test default · /tmp/project
 diff --git a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_buffered_replay_reconciles_captions.snap b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_buffered_replay_reconciles_captions.snap
-index ab3a8c8..97facd4 100644
+index ab3a8c84..dae8d06b 100644
 --- a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_buffered_replay_reconciles_captions.snap
 +++ b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_buffered_replay_reconciles_captions.snap
 @@ -1,10 +1,9 @@
@@ -1680,12 +1912,12 @@ index ab3a8c8..97facd4 100644
  ---
  
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
       /tmp/project
  
    To get started, describe a task or try one of these commands:
 diff --git a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_completed_after_thread_switch.snap b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_completed_after_thread_switch.snap
-index 2ecde20..f767ffe 100644
+index 2ecde209..4595c774 100644
 --- a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_completed_after_thread_switch.snap
 +++ b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_completed_after_thread_switch.snap
 @@ -1,10 +1,9 @@
@@ -1696,32 +1928,25 @@ index 2ecde20..f767ffe 100644
  ---
  
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
       /tmp/project
  
    To get started, describe a task or try one of these commands:
 diff --git a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_partial_completed_after_thread_switch.snap b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_partial_completed_after_thread_switch.snap
-index 5c3a9d2..afb8392 100644
+index 2cee857a..4725cfe1 100644
 --- a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_partial_completed_after_thread_switch.snap
 +++ b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_partial_completed_after_thread_switch.snap
-@@ -1,6 +1,5 @@
- ---
- source: tui/src/app/tests/realtime_requests.rs
--assertion_line: 479
- expression: "normalize_voice_snapshot_directory(&format!(\"Other task:\\n{other_ui}\\nRestored owner:\\n{}\\n{rendered}\",\nrender_bottom_popup(&app.chat_widget, 80)), &app.config.cwd,)"
- ---
- Other task:
-@@ -15,7 +14,7 @@ Restored owner:
- 
+@@ -16,7 +16,7 @@ Restored owner:
    gpt-test default · /tmp/project
+   ? for shortcuts
  
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
       /tmp/project
  
    To get started, describe a task or try one of these commands:
 diff --git a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_replay_reconciles_matching_captions.snap b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_replay_reconciles_matching_captions.snap
-index 0dfd733..0353566 100644
+index 0dfd7333..d7dabbf2 100644
 --- a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_replay_reconciles_matching_captions.snap
 +++ b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__realtime_requests__voice_replay_reconciles_matching_captions.snap
 @@ -1,10 +1,9 @@
@@ -1732,53 +1957,63 @@ index 0dfd733..0353566 100644
  ---
  
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
       /tmp/project
  
    To get started, describe a task or try one of these commands:
+diff --git a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__session_lifecycle_requests__new_session_tests__widget_replacement_preserves_mention_usage_with_history_disabled.snap b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__session_lifecycle_requests__new_session_tests__widget_replacement_preserves_mention_usage_with_history_disabled.snap
+index 6a47bf2b..cb0f092b 100644
+--- a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__session_lifecycle_requests__new_session_tests__widget_replacement_preserves_mention_usage_with_history_disabled.snap
++++ b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__session_lifecycle_requests__new_session_tests__widget_replacement_preserves_mention_usage_with_history_disabled.snap
+@@ -2,7 +2,7 @@
+ source: tui/src/app/tests/new_session_tests.rs
+ expression: "normalize_snapshot_paths(render_bottom_popup(&app.chat_widget, 80))"
+ ---
+-  >_ OpenAI Codex (v0.0.0)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
+      /tmp/project
+ 
+ 
 diff --git a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__startup_frame_tests__startup_tip_in_transcript.snap b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__startup_frame_tests__startup_tip_in_transcript.snap
-index 8ed7c18..f87a02e 100644
+index d39259c6..ab5cdf06 100644
 --- a/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__startup_frame_tests__startup_tip_in_transcript.snap
 +++ b/codex-rs/tui/src/app/tests/snapshots/codex_tui__app__tests__startup_frame_tests__startup_tip_in_transcript.snap
-@@ -1,11 +1,10 @@
- ---
- source: tui/src/app/tests/startup_frame_tests.rs
--assertion_line: 72
- expression: "normalize_snapshot_paths(normalize_agent_center_snapshot(snapshots.join(\"\\n\\n\")))"
+@@ -4,7 +4,7 @@ expression: "normalize_snapshot_paths(normalize_agent_center_snapshot(snapshots.
  ---
  80 columns
  
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
       /tmp/project
  
-   Pull up a prompt.
-@@ -27,7 +26,7 @@ expression: "normalize_snapshot_paths(normalize_agent_center_snapshot(snapshots.
+ • Conversation continues here.
+@@ -26,7 +26,7 @@ expression: "normalize_snapshot_paths(normalize_agent_center_snapshot(snapshots.
  
  32 columns
  
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-…
++  >_ MeshAgent Codex (v0.175.0-…
       /tmp/project
  
-   Pull up a prompt.
-diff --git a/codex-rs/tui/src/bottom_pane/snapshots/codex_tui__bottom_pane__command_popup__tests__command_popup_default_items.snap b/codex-rs/tui/src/bottom_pane/snapshots/codex_tui__bottom_pane__command_popup__tests__command_popup_default_items.snap
-index a46aed6..a86bca7 100644
---- a/codex-rs/tui/src/bottom_pane/snapshots/codex_tui__bottom_pane__command_popup__tests__command_popup_default_items.snap
-+++ b/codex-rs/tui/src/bottom_pane/snapshots/codex_tui__bottom_pane__command_popup__tests__command_popup_default_items.snap
-@@ -3,6 +3,7 @@ source: tui/src/bottom_pane/command_popup.rs
- expression: commands
- ---
- /model - choose what model and reasoning effort to use
-+/project - choose the active MeshAgent project
- /ide - include current selection, open files, and other context from your IDE
- /permissions - choose what Codex is allowed to do
- /keymap - remap TUI shortcuts
+ • Conversation continues here.
+diff --git a/codex-rs/tui/src/app/tests/startup_frame_tests.rs b/codex-rs/tui/src/app/tests/startup_frame_tests.rs
+index d0ddbd5a..52ad382c 100644
+--- a/codex-rs/tui/src/app/tests/startup_frame_tests.rs
++++ b/codex-rs/tui/src/app/tests/startup_frame_tests.rs
+@@ -159,7 +159,7 @@ async fn owned_startup_preserves_loading_until_resume_replay_is_applied() -> Res
+         if has_answer {
+             assert!(rendered.contains("Retained answer after resume."));
+         } else {
+-            assert!(rendered.contains("OpenAI Codex"));
++            assert!(rendered.contains("MeshAgent Codex"));
+         }
+         tui.set_owned_screen(/*owned*/ false)?;
+         app_server.shutdown().await?;
 diff --git a/codex-rs/tui/src/chatwidget/rendering_tests.rs b/codex-rs/tui/src/chatwidget/rendering_tests.rs
-index 624d587..87d910e 100644
+index 3231d92d..babf0286 100644
 --- a/codex-rs/tui/src/chatwidget/rendering_tests.rs
 +++ b/codex-rs/tui/src/chatwidget/rendering_tests.rs
-@@ -401,7 +401,7 @@ async fn initial_session_header_starts_at_the_top_of_the_viewport() {
+@@ -402,7 +402,7 @@ async fn initial_session_header_starts_at_the_top_of_the_viewport() {
      let cwd = widget.config.cwd.as_path().display().to_string();
  
      insta::assert_snapshot!(header.replace(&cwd, "/tmp/project"), @r"
@@ -1788,7 +2023,7 @@ index 624d587..87d910e 100644
      ");
  }
 diff --git a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__catalog_model_session_header_resume.snap b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__catalog_model_session_header_resume.snap
-index 915041d..6ae87e2 100644
+index 915041d8..6ae87e2c 100644
 --- a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__catalog_model_session_header_resume.snap
 +++ b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__catalog_model_session_header_resume.snap
 @@ -1,8 +1,7 @@
@@ -1802,10 +2037,10 @@ index 915041d..6ae87e2 100644
  model: GPT-5.6 Luna high
  directory: /tmp/thread-settings
 diff --git a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__catalog_model_session_header_startup.snap b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__catalog_model_session_header_startup.snap
-index 65f9035..eeadb3b 100644
+index 915041d8..6ae87e2c 100644
 --- a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__catalog_model_session_header_startup.snap
 +++ b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__catalog_model_session_header_startup.snap
-@@ -1,9 +1,8 @@
+@@ -1,8 +1,7 @@
  ---
  source: tui/src/chatwidget/tests/app_server.rs
 -assertion_line: 99
@@ -1815,9 +2050,8 @@ index 65f9035..eeadb3b 100644
 +MeshAgent Codex (v<VERSION>)
  model: GPT-5.6 Luna high
  directory: /tmp/thread-settings
- 
 diff --git a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__catalog_model_session_header_unknown_model.snap b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__catalog_model_session_header_unknown_model.snap
-index 147a544..18c7aea 100644
+index 147a544c..18c7aea4 100644
 --- a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__catalog_model_session_header_unknown_model.snap
 +++ b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__catalog_model_session_header_unknown_model.snap
 @@ -3,6 +3,6 @@ source: tui/src/chatwidget/tests/app_server.rs
@@ -1828,21 +2062,8 @@ index 147a544..18c7aea 100644
 +MeshAgent Codex (v<VERSION>)
  model: us.openai.gpt-5.6-luna high
  directory: /tmp/thread-settings
-diff --git a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__slash_copy_picker_status_fields.snap b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__slash_copy_picker_status_fields.snap
-index b280121..babf620 100644
---- a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__slash_copy_picker_status_fields.snap
-+++ b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__slash_copy_picker_status_fields.snap
-@@ -5,7 +5,7 @@ expression: "render_bottom_popup(&chat,\n100).replace(&directory,\n\"[[workspace
-   Copy to clipboard
- 
- 
--› 1. Whole status  >_ OpenAI Codex (vVERSION)
-+› 1. Whole status  >_ MeshAgent Codex (vVERSION)
-   2. Model         gpt-5.5
-   3. Directory     [[workspace]]
-   4. Thread name   Clipboard example
 diff --git a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__slash_copy_whole_status.snap b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__slash_copy_whole_status.snap
-index 1da4b4a..0a86562 100644
+index 12836ce1..59bf028b 100644
 --- a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__slash_copy_whole_status.snap
 +++ b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__slash_copy_whole_status.snap
 @@ -2,7 +2,7 @@
@@ -1852,13 +2073,132 @@ index 1da4b4a..0a86562 100644
 ->_ OpenAI Codex (vVERSION)
 +>_ MeshAgent Codex (vVERSION)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
+diff --git a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_configuration.snap b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_configuration.snap
+index 84dc91e3..89f2bc97 100644
+--- a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_configuration.snap
++++ b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_configuration.snap
+@@ -2,7 +2,7 @@
+ source: tui/src/chatwidget/tests/status_command_tests.rs
+ expression: "render(&chat, 80)"
+ ---
+-  >_ Session status                                                     vVERSION
++  >_ Session status                                       vVERSION
+ 
+    Overview   Configuration   Session
+ 
+diff --git a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_overview.snap b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_overview.snap
+index e3577ae4..a45c17d5 100644
+--- a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_overview.snap
++++ b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_overview.snap
+@@ -3,7 +3,7 @@ source: tui/src/chatwidget/tests/status_command_tests.rs
+ expression: "format!(\"Open\\n{open}\\n\\nFirst j or ↓\\n{first}\\n\\nFirst k or ↑\\n{last}\")"
+ ---
+ Open
+-  >_ Session status                                                     vVERSION
++  >_ Session status                                       vVERSION
+ 
+    Overview   Configuration   Session
+ 
+@@ -16,7 +16,7 @@ Open
+   ←/→ tabs · ↑/↓/j/k select · c copy all · u usage settings · esc close
+ 
+ First j or ↓
+-  >_ Session status                                                     vVERSION
++  >_ Session status                                       vVERSION
+ 
+    Overview   Configuration   Session
+ 
+@@ -29,7 +29,7 @@ First j or ↓
+   ←/→ tabs · ↑/↓/j/k select · enter copy · c copy all · u usage · esc close
+ 
+ First k or ↑
+-  >_ Session status                                                     vVERSION
++  >_ Session status                                       vVERSION
+ 
+    Overview   Configuration   Session
+ 
+diff --git a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_scrolled_narrow.snap b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_scrolled_narrow.snap
+index 33b2a2f6..71ef7204 100644
+--- a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_scrolled_narrow.snap
++++ b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_scrolled_narrow.snap
+@@ -3,7 +3,7 @@ source: tui/src/chatwidget/tests/status_command_tests.rs
+ expression: "format!(\"Overview\\n{overview}\\n\\nSession\\n{tall}\\n\\nShort, top\\n{top}\\n\\nPage down\\n{middle}\\n\\nEnd\\n{bottom}\").replace(crate::version::CODEX_CLI_VERSION,\n\"VERSION\")"
+ ---
+ Overview
+-  >_ Session status     vVERSION
++  >_ Session status
+ 
+    Overview   Configuration  ›
+ 
+@@ -21,7 +21,7 @@ Overview
+   ←→ ↑/↓/j/k c all u usage esc
+ 
+ Session
+-  >_ Session status     vVERSION
++  >_ Session status
+ 
+   ‹  Configuration   Session
+ 
+@@ -39,7 +39,7 @@ Session
+   ←→ ↑/↓/j/k c all u usage esc
+ 
+ Short, top
+-  >_ Session status     vVERSION
++  >_ Session status
+ 
+   ‹  Configuration   Session
+ › Thread name:  Investigate
+@@ -49,7 +49,7 @@ Short, top
+   ←→ ↑/↓/j/k enter c all u esc
+ 
+ Page down
+-  >_ Session status     vVERSION
++  >_ Session status
+ 
+   ‹  Configuration   Session
+ ›             reconnects and  ↑
+@@ -59,7 +59,7 @@ Page down
+   ←→ ↑/↓/j/k enter c all u esc
+ 
+ End
+-  >_ Session status     vVERSION
++  >_ Session status
+ 
+   ‹  Configuration   Session
+               pending work    ↑
+diff --git a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_session.snap b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_session.snap
+index 686d538f..2892ad17 100644
+--- a/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_session.snap
++++ b/codex-rs/tui/src/chatwidget/snapshots/codex_tui__chatwidget__tests__status_modal_session.snap
+@@ -2,7 +2,7 @@
+ source: tui/src/chatwidget/tests/status_command_tests.rs
+ expression: session
+ ---
+-  >_ Session status                                                     vVERSION
++  >_ Session status                                       vVERSION
+ 
+    Overview   Configuration   Session
+ 
+diff --git a/codex-rs/tui/src/chatwidget/tests/snapshots/codex_tui__chatwidget__tests__history_replay__resumed_daybreak_banner.snap b/codex-rs/tui/src/chatwidget/tests/snapshots/codex_tui__chatwidget__tests__history_replay__resumed_daybreak_banner.snap
+index 5e78664e..b43a1fd7 100644
+--- a/codex-rs/tui/src/chatwidget/tests/snapshots/codex_tui__chatwidget__tests__history_replay__resumed_daybreak_banner.snap
++++ b/codex-rs/tui/src/chatwidget/tests/snapshots/codex_tui__chatwidget__tests__history_replay__resumed_daybreak_banner.snap
+@@ -4,7 +4,7 @@ assertion_line: 111
+ expression: history
+ ---
+ 
+-  >_ OpenAI Codex (v<VERSION>)
++  >_ MeshAgent Codex (v<VERSION>)
+      /home/user/project
+ 
+ • Daybreak is on for new turns.
 diff --git a/codex-rs/tui/src/history_cell/session.rs b/codex-rs/tui/src/history_cell/session.rs
-index 11cce0e..16480f4 100644
+index ac64947c..655cdb74 100644
 --- a/codex-rs/tui/src/history_cell/session.rs
 +++ b/codex-rs/tui/src/history_cell/session.rs
-@@ -48,7 +48,7 @@ pub(crate) fn with_border_with_inner_width(
+@@ -44,7 +44,7 @@ pub(crate) fn with_border_with_inner_width(
  pub(crate) fn codex_title(version: &str) -> Vec<Span<'static>> {
      vec![
          ">_ ".fg(accent_color()),
@@ -1867,9 +2207,9 @@ index 11cce0e..16480f4 100644
          format!(" (v{version})").dim(),
      ]
  }
-@@ -393,7 +393,11 @@ impl HistoryCell for SessionHeaderHistoryCell {
-                 .collect();
-         }
+@@ -406,7 +406,11 @@ impl HistoryCell for SessionHeaderHistoryCell {
+ 
+     fn raw_lines(&self) -> Vec<Line<'static>> {
          let mut lines = vec![
 -            Line::from(format!("OpenAI Codex (v{})", self.version)),
 +            Line::from(format!(
@@ -1881,7 +2221,7 @@ index 11cce0e..16480f4 100644
                  "model: {}{}",
                  self.model,
 diff --git a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__pnpm_update_available_history_cell_snapshot.snap b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__pnpm_update_available_history_cell_snapshot.snap
-index a9dd9ca..7ab5cf0 100644
+index a9dd9cac..ac8e33b5 100644
 --- a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__pnpm_update_available_history_cell_snapshot.snap
 +++ b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__pnpm_update_available_history_cell_snapshot.snap
 @@ -2,10 +2,10 @@
@@ -1896,14 +2236,14 @@ index a9dd9ca..7ab5cf0 100644
 -│ https://github.com/openai/codex/releases/latest │
 -╰─────────────────────────────────────────────────╯
 +╭───────────────────────────────────────────────────╮
-+│ ✨ Update available! 0.160.0-meshagent.1 -> 9.9.9 │
++│ ✨ Update available! 0.175.0-meshagent.1 -> 9.9.9 │
 +│ Run pnpm add -g @openai/codex to update.          │
 +│                                                   │
 +│ See full release notes:                           │
 +│ https://github.com/openai/codex/releases/latest   │
 +╰───────────────────────────────────────────────────╯
 diff --git a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_header_clamps_to_narrow_width.snap b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_header_clamps_to_narrow_width.snap
-index 13e70b5..1c775ef 100644
+index 13e70b5d..1c775efb 100644
 --- a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_header_clamps_to_narrow_width.snap
 +++ b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_header_clamps_to_narrow_width.snap
 @@ -1,9 +1,8 @@
@@ -1918,7 +2258,7 @@ index 13e70b5..1c775ef 100644
       project
    permissions: YOLO mode
 diff --git a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_header_halfwidth_directory.snap b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_header_halfwidth_directory.snap
-index fa464a0..31e74b0 100644
+index fa464a0b..31e74b0e 100644
 --- a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_header_halfwidth_directory.snap
 +++ b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_header_halfwidth_directory.snap
 @@ -1,20 +1,19 @@
@@ -1946,7 +2286,7 @@ index fa464a0..31e74b0 100644
          x: 7, y: 2, fg: Reset, bg: Reset, underline: Reset, modifier: NONE,
          x: 8, y: 2, fg: Reset, bg: Reset, underline: Reset, modifier: DIM,
 diff --git a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_header_indicates_yolo_mode.snap b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_header_indicates_yolo_mode.snap
-index ab195e3..d918003 100644
+index ab195e3d..d9180035 100644
 --- a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_header_indicates_yolo_mode.snap
 +++ b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_header_indicates_yolo_mode.snap
 @@ -1,9 +1,8 @@
@@ -1961,7 +2301,7 @@ index ab195e3..d918003 100644
       /tmp/project
    permissions: YOLO mode
 diff --git a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_info_availability_nux_tooltip_snapshot.snap b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_info_availability_nux_tooltip_snapshot.snap
-index e5cc9a0..485b2d0 100644
+index e5cc9a0c..d3d0a94a 100644
 --- a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_info_availability_nux_tooltip_snapshot.snap
 +++ b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__session_info_availability_nux_tooltip_snapshot.snap
 @@ -1,10 +1,9 @@
@@ -1972,25 +2312,25 @@ index e5cc9a0..485b2d0 100644
  ---
  
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
       /tmp/project
  
    Tip: Model just became available
 diff --git a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__standalone_unix_update_available_history_cell_snapshot.snap b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__standalone_unix_update_available_history_cell_snapshot.snap
-index c8f352d..01e5d42 100644
+index 8f1548cf..1ffa1c9b 100644
 --- a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__standalone_unix_update_available_history_cell_snapshot.snap
 +++ b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__standalone_unix_update_available_history_cell_snapshot.snap
 @@ -3,7 +3,7 @@ source: tui/src/history_cell/tests.rs
  expression: rendered
  ---
- ╭─────────────────────────────────────────────────────────────────────────────────────────────────────╮
--│ ✨ Update available! 0.0.0 -> 9.9.9                                                                 │
-+│ ✨ Update available! 0.160.0-meshagent.1 -> 9.9.9                                                   │
- │ Run sh -c 'curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh' to update. │
- │                                                                                                     │
- │ See full release notes:                                                                             │
+ ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+-│ ✨ Update available! 0.0.0 -> 9.9.9                                                                        │
++│ ✨ Update available! 0.175.0-meshagent.1 -> 9.9.9                                                          │
+ │ Run sh -c 's=$(curl -fsSL https://chatgpt.com/codex/install.sh) && CODEX_NON_INTERACTIVE=1 eval "$s"' to   │
+ │ update.                                                                                                    │
+ │                                                                                                            │
 diff --git a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__standalone_windows_update_available_history_cell_snapshot.snap b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__standalone_windows_update_available_history_cell_snapshot.snap
-index fb15a05..6401a8e 100644
+index fb15a057..2c905fde 100644
 --- a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__standalone_windows_update_available_history_cell_snapshot.snap
 +++ b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__standalone_windows_update_available_history_cell_snapshot.snap
 @@ -3,7 +3,7 @@ source: tui/src/history_cell/tests.rs
@@ -1998,37 +2338,15 @@ index fb15a05..6401a8e 100644
  ---
  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 -│ ✨ Update available! 0.0.0 -> 9.9.9                                                                        │
-+│ ✨ Update available! 0.160.0-meshagent.1 -> 9.9.9                                                          │
++│ ✨ Update available! 0.175.0-meshagent.1 -> 9.9.9                                                          │
  │ Run powershell -ExecutionPolicy Bypass -c '$env:CODEX_NON_INTERACTIVE=1; irm                               │
  │ https://chatgpt.com/codex/install.ps1 | iex' to update.                                                    │
  │                                                                                                            │
-diff --git a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__vite_plus_update_available_history_cell_snapshot.snap b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__vite_plus_update_available_history_cell_snapshot.snap
-index 1a2df82..89e3466 100644
---- a/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__vite_plus_update_available_history_cell_snapshot.snap
-+++ b/codex-rs/tui/src/history_cell/snapshots/codex_tui__history_cell__tests__vite_plus_update_available_history_cell_snapshot.snap
-@@ -2,10 +2,10 @@
- source: tui/src/history_cell/tests.rs
- expression: rendered
- ---
--╭─────────────────────────────────────────────────╮
--│ ✨ Update available! 0.0.0 -> 9.9.9             │
--│ Run vp install -g @openai/codex to update.      │
--│                                                 │
--│ See full release notes:                         │
--│ https://github.com/openai/codex/releases/latest │
--╰─────────────────────────────────────────────────╯
-+╭───────────────────────────────────────────────────╮
-+│ ✨ Update available! 0.160.0-meshagent.1 -> 9.9.9 │
-+│ Run vp install -g @openai/codex to update.        │
-+│                                                   │
-+│ See full release notes:                           │
-+│ https://github.com/openai/codex/releases/latest   │
-+╰───────────────────────────────────────────────────╯
 diff --git a/codex-rs/tui/src/keymap.rs b/codex-rs/tui/src/keymap.rs
-index 2ff06d2..097559a 100644
+index 05b7cdc9..bf4affb4 100644
 --- a/codex-rs/tui/src/keymap.rs
 +++ b/codex-rs/tui/src/keymap.rs
-@@ -2352,7 +2352,7 @@ impl RuntimeKeymap {
+@@ -2968,7 +2968,7 @@ on another keyboard layout. Choose an ASCII key for consent actions."
                      }
                      return Err(format!(
                          "Ambiguous approval overlay keymap bindings: `{previous}` and `{action}` use the same key. \
@@ -2037,7 +2355,7 @@ index 2ff06d2..097559a 100644
  See the Codex keymap documentation for supported actions and examples."
                      ));
                  }
-@@ -2378,7 +2378,7 @@ fn validate_unique<'a>(
+@@ -2994,7 +2994,7 @@ fn validate_unique<'a>(
              if let Some(previous) = seen.insert(key, action) {
                  return Err(format!(
                      "Ambiguous `tui.keymap.{context}` bindings: `{previous}` and `{action}` use the same key. \
@@ -2046,7 +2364,7 @@ index 2ff06d2..097559a 100644
  See the Codex keymap documentation for supported actions and examples."
                  ));
              }
-@@ -2414,7 +2414,7 @@ fn validate_no_shadow_with_allowed_overlaps<const N: usize, const M: usize, cons
+@@ -3030,7 +3030,7 @@ fn validate_no_shadow_with_allowed_overlaps<const N: usize, const M: usize, cons
                  }
                  return Err(format!(
                      "Ambiguous `tui.keymap.{context}` bindings: `{previous}` shadows `{action}` with the same key. \
@@ -2055,7 +2373,7 @@ index 2ff06d2..097559a 100644
  See the Codex keymap documentation for supported actions and examples."
                  ));
              }
-@@ -2447,7 +2447,7 @@ fn validate_no_reserved<'a, const A: usize>(
+@@ -3063,7 +3063,7 @@ fn validate_no_reserved<'a, const A: usize>(
                  }
                  return Err(format!(
                      "Ambiguous `tui.keymap.{context}` bindings: `{action}` uses a key reserved by `{reserved_action}`. \
@@ -2065,7 +2383,7 @@ index 2ff06d2..097559a 100644
                  ));
              }
 diff --git a/codex-rs/tui/src/keymap/conflict_tests.rs b/codex-rs/tui/src/keymap/conflict_tests.rs
-index 583e99e..c22a4ee 100644
+index e543a919..afa575a8 100644
 --- a/codex-rs/tui/src/keymap/conflict_tests.rs
 +++ b/codex-rs/tui/src/keymap/conflict_tests.rs
 @@ -30,7 +30,7 @@ fn conflicting_contexts_report_the_first_conflict_in_validation_order() {
@@ -2078,7 +2396,7 @@ index 583e99e..c22a4ee 100644
              )
          );
 diff --git a/codex-rs/tui/src/snapshots/codex_tui__app__tests__clear_ui_after_long_transcript_fresh_header_only.snap b/codex-rs/tui/src/snapshots/codex_tui__app__tests__clear_ui_after_long_transcript_fresh_header_only.snap
-index b11e54d..dfd94a6 100644
+index b11e54d2..dfd94a64 100644
 --- a/codex-rs/tui/src/snapshots/codex_tui__app__tests__clear_ui_after_long_transcript_fresh_header_only.snap
 +++ b/codex-rs/tui/src/snapshots/codex_tui__app__tests__clear_ui_after_long_transcript_fresh_header_only.snap
 @@ -1,8 +1,7 @@
@@ -2092,37 +2410,32 @@ index b11e54d..dfd94a6 100644
 +  >_ MeshAgent Codex (v<VERSION>)
       /tmp/project
 diff --git a/codex-rs/tui/src/snapshots/codex_tui__startup_draft__layout__tests__owned_startup_layout.snap b/codex-rs/tui/src/snapshots/codex_tui__startup_draft__layout__tests__owned_startup_layout.snap
-index 957e753..654fc66 100644
+index ce2aa2af..648e4c3c 100644
 --- a/codex-rs/tui/src/snapshots/codex_tui__startup_draft__layout__tests__owned_startup_layout.snap
 +++ b/codex-rs/tui/src/snapshots/codex_tui__startup_draft__layout__tests__owned_startup_layout.snap
 @@ -4,7 +4,7 @@ expression: "format!(\"cursor={:?}\\n{frame}\",\nlayout.cursor_pos(area)).replac
  ---
- cursor=Some((13, 12))
+ cursor=Some((13, 13))
                                                  
 -  >_ OpenAI Codex (v<VERSION>)                      
 +  >_ MeshAgent Codex (v<VERSION>)     
       loading                                    
                                                  
-   Pull up a prompt.                             
+                                                 
 diff --git a/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__startup_draft_fresh_session_transitions.snap b/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__startup_draft_fresh_session_transitions.snap
-index fb019c0..f5dd1e2 100644
+index a5005a50..93a2cec8 100644
 --- a/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__startup_draft_fresh_session_transitions.snap
 +++ b/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__startup_draft_fresh_session_transitions.snap
-@@ -1,12 +1,11 @@
- ---
- source: tui/src/startup_draft_tests.rs
--assertion_line: 285
- expression: "snapshots.join(\"\\n---\\n\")"
- ---
+@@ -5,7 +5,7 @@ expression: "snapshots.join(\"\\n---\\n\")"
  resume lookup fallback:
  before:
  
 -  >_ OpenAI Codex (v<VERSION>)
 +  >_ MeshAgent Codex (v<VERSION>)
       loading
+   Resuming session…
  
-   Pull up a prompt.
-@@ -17,7 +16,7 @@ before:
+@@ -13,7 +13,7 @@ before:
  
  after:
  
@@ -2130,17 +2443,17 @@ index fb019c0..f5dd1e2 100644
 +  >_ MeshAgent Codex (v<VERSION>)
       loading
  
-   Pull up a prompt.
-@@ -30,7 +29,7 @@ after:
+ 
+@@ -23,7 +23,7 @@ after:
  fork lookup fallback:
  before:
  
 -  >_ OpenAI Codex (v<VERSION>)
 +  >_ MeshAgent Codex (v<VERSION>)
       loading
+   Forking session…
  
-   Pull up a prompt.
-@@ -41,7 +40,7 @@ before:
+@@ -31,7 +31,7 @@ before:
  
  after:
  
@@ -2148,8 +2461,8 @@ index fb019c0..f5dd1e2 100644
 +  >_ MeshAgent Codex (v<VERSION>)
       loading
  
-   Pull up a prompt.
-@@ -56,7 +55,7 @@ before:
+ 
+@@ -43,7 +43,7 @@ before:
  hidden while picker owns input
  after:
  
@@ -2157,8 +2470,8 @@ index fb019c0..f5dd1e2 100644
 +  >_ MeshAgent Codex (v<VERSION>)
       loading
  
-   Pull up a prompt.
-@@ -71,7 +70,7 @@ before:
+ 
+@@ -56,7 +56,7 @@ before:
  hidden while picker owns input
  after:
  
@@ -2166,16 +2479,12 @@ index fb019c0..f5dd1e2 100644
 +  >_ MeshAgent Codex (v<VERSION>)
       loading
  
-   Pull up a prompt.
+ 
 diff --git a/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__startup_draft_full_frames.snap b/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__startup_draft_full_frames.snap
-index 13af775..2053276 100644
+index 2603dfaa..cafc01c7 100644
 --- a/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__startup_draft_full_frames.snap
 +++ b/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__startup_draft_full_frames.snap
-@@ -1,11 +1,10 @@
- ---
- source: tui/src/startup_draft_tests.rs
--assertion_line: 154
- expression: "snapshots.join(\"\\n---\\n\")"
+@@ -5,7 +5,7 @@ expression: "snapshots.join(\"\\n---\\n\")"
  ---
  empty (48 columns):
  
@@ -2183,8 +2492,17 @@ index 13af775..2053276 100644
 +  >_ MeshAgent Codex (v<VERSION>)
       loading
  
-   Pull up a prompt.
-@@ -17,7 +16,7 @@ empty (48 columns):
+ 
+@@ -15,7 +15,7 @@ empty (48 columns):
+ ---
+ configured (48 columns):
+ 
+-  >_ OpenAI Codex (v<VERSION>)
++  >_ MeshAgent Codex (v<VERSION>)
+      workspace
+ 
+ 
+@@ -25,7 +25,7 @@ configured (48 columns):
  ---
  resuming (48 columns):
  
@@ -2193,7 +2511,7 @@ index 13af775..2053276 100644
       loading
    Resuming session…
  
-@@ -27,7 +26,7 @@ resuming (48 columns):
+@@ -35,7 +35,7 @@ resuming (48 columns):
  ---
  forking (48 columns):
  
@@ -2202,7 +2520,7 @@ index 13af775..2053276 100644
       loading
    Forking session…
  
-@@ -37,7 +36,7 @@ forking (48 columns):
+@@ -44,7 +44,7 @@ forking (48 columns):
  ---
  multiline (48 columns):
  
@@ -2210,8 +2528,8 @@ index 13af775..2053276 100644
 +  >_ MeshAgent Codex (v<VERSION>)
       loading
  
-   Pull up a prompt.
-@@ -50,7 +49,7 @@ multiline (48 columns):
+ 
+@@ -54,7 +54,7 @@ multiline (48 columns):
  ---
  narrow (18 columns):
  
@@ -2219,18 +2537,12 @@ index 13af775..2053276 100644
 +  >_ MeshAgent Co…
       loading
  
-   Pull up a promp…
+ 
 diff --git a/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__startup_draft_onboarding_transition.snap b/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__startup_draft_onboarding_transition.snap
-index 681cfd8..ed17799 100644
+index 74e7b7d1..5979853f 100644
 --- a/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__startup_draft_onboarding_transition.snap
 +++ b/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__startup_draft_onboarding_transition.snap
-@@ -1,13 +1,12 @@
- ---
- source: tui/src/startup_draft_tests.rs
--assertion_line: 802
- expression: frames
- ---
- before onboarding: hidden (0x0 viewport)
+@@ -6,7 +6,7 @@ before onboarding: hidden (0x0 viewport)
  ---
  after onboarding:
  
@@ -2238,16 +2550,12 @@ index 681cfd8..ed17799 100644
 +  >_ MeshAgent Codex (v<VERSION>)
       loading
  
-   Pull up a prompt.
+ 
 diff --git a/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__terminal_app_ssh_startup.snap b/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__terminal_app_ssh_startup.snap
-index 2ec0e1e..d387f4c 100644
+index ae2fe614..8ce384ca 100644
 --- a/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__terminal_app_ssh_startup.snap
 +++ b/codex-rs/tui/src/snapshots/codex_tui__startup_draft__tests__terminal_app_ssh_startup.snap
-@@ -1,11 +1,10 @@
- ---
- source: tui/src/startup_draft_tests.rs
--assertion_line: 194
- expression: "frames.join(\"\\n---\\n\").replace(crate::version::CODEX_CLI_VERSION, \"<VERSION>\")"
+@@ -4,7 +4,7 @@ expression: "frames.join(\"\\n---\\n\").replace(crate::version::CODEX_CLI_VERSIO
  ---
  terminal_app_over_ssh=false, owned=true
  
@@ -2255,8 +2563,8 @@ index 2ec0e1e..d387f4c 100644
 +  >_ MeshAgent Codex (v<VERSION>)
       loading
  
-   Pull up a prompt.
-@@ -23,7 +22,7 @@ terminal_app_over_ssh=false, owned=true
+ 
+@@ -22,7 +22,7 @@ terminal_app_over_ssh=false, owned=true
  ---
  terminal_app_over_ssh=true, owned=false
  
@@ -2264,9 +2572,9 @@ index 2ec0e1e..d387f4c 100644
 +  >_ MeshAgent Codex (v<VERSION>)
       loading
  
-   Pull up a prompt.
+ 
 diff --git a/codex-rs/tui/src/snapshots/codex_tui__update_prompt__tests__update_picker_selected_28x12.snap b/codex-rs/tui/src/snapshots/codex_tui__update_prompt__tests__update_picker_selected_28x12.snap
-index 53c8053..43c9254 100644
+index 53c80530..149e275d 100644
 --- a/codex-rs/tui/src/snapshots/codex_tui__update_prompt__tests__update_picker_selected_28x12.snap
 +++ b/codex-rs/tui/src/snapshots/codex_tui__update_prompt__tests__update_picker_selected_28x12.snap
 @@ -3,11 +3,11 @@ source: tui/src/update_prompt.rs
@@ -2276,7 +2584,7 @@ index 53c8053..43c9254 100644
 -  Update available · 0.0.0
 -  → 9.9.9
 +  Update available ·
-+  0.160.0-meshagent.1 →
++  0.175.0-meshagent.1 →
 +  9.9.9
    Release notes:
    https://github.com/opena
@@ -2285,7 +2593,7 @@ index 53c8053..43c9254 100644
  › 3. Skip until next version
  
 diff --git a/codex-rs/tui/src/snapshots/codex_tui__update_prompt__tests__update_prompt_modal.snap b/codex-rs/tui/src/snapshots/codex_tui__update_prompt__tests__update_prompt_modal.snap
-index b547642..feb464b 100644
+index b5476422..d8cf43c3 100644
 --- a/codex-rs/tui/src/snapshots/codex_tui__update_prompt__tests__update_prompt_modal.snap
 +++ b/codex-rs/tui/src/snapshots/codex_tui__update_prompt__tests__update_prompt_modal.snap
 @@ -3,7 +3,7 @@ source: tui/src/update_prompt.rs
@@ -2293,334 +2601,338 @@ index b547642..feb464b 100644
  ---
  
 -  Update available · 0.0.0 → 9.9.9
-+  Update available · 0.160.0-meshagent.1 → 9.9.9
++  Update available · 0.175.0-meshagent.1 → 9.9.9
    Release notes: https://github.com/openai/codex/releases/latest
  
  › 1. Update now (runs `npm install -g @openai/codex`)                           
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_server_auth_not_required.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_server_auth_not_required.snap
-index a00c3ae..4abcfc3 100644
+index c19e1d65..4d5b8d7c 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_server_auth_not_required.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_server_auth_not_required.snap
-@@ -4,7 +4,7 @@ expression: rendered
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: rendered
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
    Model:           gpt-5.6-sol (reasoning none, summaries auto)
    Model provider:  server-ollama
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_server_auth_required.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_server_auth_required.snap
-index 6c856d5..91c4c74 100644
+index 5f2ae9ef..7070b9b0 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_server_auth_required.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_server_auth_required.snap
-@@ -4,7 +4,7 @@ expression: rendered
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: rendered
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_cached_limits_hide_credits_without_flag.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_cached_limits_hide_credits_without_flag.snap
-index 4f55f6a..b833ba7 100644
+index e9c8082a..7e19b2f4 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_cached_limits_hide_credits_without_flag.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_cached_limits_hide_credits_without_flag.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
+   information on rate limits and credits
+diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_cloud_server.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_cloud_server.snap
+index 19a8abf4..08310088 100644
+--- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_cloud_server.snap
++++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_cloud_server.snap
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
+ ---
+-  >_ OpenAI Codex (v0.0.0)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
+ 
+   Visit https://chatgpt.com/settings/usage for up-to-date
+   information on rate limits and credits
+diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_cloud_server_with_version.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_cloud_server_with_version.snap
+index 29a1b460..f4972780 100644
+--- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_cloud_server_with_version.snap
++++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_cloud_server_with_version.snap
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
+ ---
+-  >_ OpenAI Codex (v0.0.0)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
+ 
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_credits_and_limits.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_credits_and_limits.snap
-index 9d8fba7..41ebb63 100644
+index 75bb54e3..2b8c6559 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_credits_and_limits.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_credits_and_limits.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_enterprise_monthly_credit_limit.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_enterprise_monthly_credit_limit.snap
-index be84d82..5e71fe9 100644
+index ca64854f..e1596f78 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_enterprise_monthly_credit_limit.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_enterprise_monthly_credit_limit.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_forked_from.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_forked_from.snap
-index a321135..b5921af 100644
+index 4392d3d5..350f59e0 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_forked_from.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_forked_from.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_monthly_limit.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_monthly_limit.snap
-index f2cc2fb..3e06242 100644
+index 6bec06a2..e3766ed4 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_monthly_limit.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_monthly_limit.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_reasoning_details.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_reasoning_details.snap
-index 06866b5..1993c5b 100644
+index bac7856e..1b8d82de 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_reasoning_details.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_includes_reasoning_details.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_local_background_server.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_local_background_server.snap
-index 6cc0ff0..930feee 100644
+index 5d124a64..524bb6ee 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_local_background_server.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_local_background_server.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_remote_server.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_remote_server.snap
-index 8478305..a486e06 100644
+index d433e6ce..ff75593a 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_remote_server.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_remote_server.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
+   information on rate limits and credits
+diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_remote_server_without_version.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_remote_server_without_version.snap
+index d562f751..36f04c79 100644
+--- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_remote_server_without_version.snap
++++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_remote_server_without_version.snap
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
+ ---
+-  >_ OpenAI Codex (v0.0.0)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
+ 
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_active_user_defined_profile.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_active_user_defined_profile.snap
-index 01134f2..92770b8 100644
+index 5458c2b8..3f69af18 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_active_user_defined_profile.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_active_user_defined_profile.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_auto_review_permissions.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_auto_review_permissions.snap
-index 7173c99..aef0772 100644
+index e46e0003..6409d05a 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_auto_review_permissions.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_auto_review_permissions.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_chatgpt_plan_without_email.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_chatgpt_plan_without_email.snap
-index e3b9bae..40951fc 100644
+index d1a18af5..d3ce3ef8 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_chatgpt_plan_without_email.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_chatgpt_plan_without_email.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_missing_limits_message.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_missing_limits_message.snap
-index 9a948fe..3d4a705 100644
+index 6273cb3a..d49902d6 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_missing_limits_message.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_missing_limits_message.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_refreshing_limits_notice.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_refreshing_limits_notice.snap
-index 49ac38b..f556611 100644
+index 8ba83b93..dab4c438 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_refreshing_limits_notice.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_refreshing_limits_notice.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_stale_limits_message.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_stale_limits_message.snap
-index 2474656..6104921 100644
+index eeda71ed..89c8ee29 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_stale_limits_message.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_stale_limits_message.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_unavailable_limits_message.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_unavailable_limits_message.snap
-index 7d43405..f1a5307 100644
+index 7a91295c..8cfac4be 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_unavailable_limits_message.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_shows_unavailable_limits_message.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
-   information on rate limits and credits
-diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_treats_refreshing_empty_limits_as_unavailable.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_treats_refreshing_empty_limits_as_unavailable.snap
-index 7d43405..f1a5307 100644
---- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_treats_refreshing_empty_limits_as_unavailable.snap
-+++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_treats_refreshing_empty_limits_as_unavailable.snap
-@@ -4,7 +4,7 @@ expression: sanitized
- ---
- /status
- 
--  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
- 
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_truncates_halfwidth_kana_in_narrow_terminal.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_truncates_halfwidth_kana_in_narrow_terminal.snap
-index 23496e4..14c546a 100644
+index 404e61cf..802a272d 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_truncates_halfwidth_kana_in_narrow_terminal.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_truncates_halfwidth_kana_in_narrow_terminal.snap
-@@ -4,7 +4,8 @@ expression: sanitized
+@@ -2,7 +2,8 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-
++  >_ MeshAgent Codex (v0.175.0-
 +  meshagent.1)
  
-   Visit
-   https://chatgpt.com/codex/settings/usage
+   Visit https://chatgpt.com/settings/usage
+   for up-to-date
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_truncates_in_narrow_terminal.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_truncates_in_narrow_terminal.snap
-index ac59138..d84a762 100644
+index c57faf1f..e5e61531 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_truncates_in_narrow_terminal.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_truncates_in_narrow_terminal.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_uses_default_reasoning_when_config_empty.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_uses_default_reasoning_when_config_empty.snap
-index bf5bb86..fc49f23 100644
+index ab8dfc12..39beade8 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_uses_default_reasoning_when_config_empty.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_uses_default_reasoning_when_config_empty.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_uses_generic_limit_labels_for_unsupported_windows.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_uses_generic_limit_labels_for_unsupported_windows.snap
-index a1430ac..99d832f 100644
+index 049fde6d..2feffc8c 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_uses_generic_limit_labels_for_unsupported_windows.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_uses_generic_limit_labels_for_unsupported_windows.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
+   Visit https://chatgpt.com/settings/usage for up-to-date
    information on rate limits and credits
 diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_wraps_enterprise_monthly_credit_details_in_narrow_terminal.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_wraps_enterprise_monthly_credit_details_in_narrow_terminal.snap
-index 950a3d4..228b68e 100644
+index 9af60694..2abc20b3 100644
 --- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_wraps_enterprise_monthly_credit_details_in_narrow_terminal.snap
 +++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__status_snapshot_wraps_enterprise_monthly_credit_details_in_narrow_terminal.snap
-@@ -4,7 +4,7 @@ expression: sanitized
+@@ -2,7 +2,7 @@
+ source: tui/src/status/tests.rs
+ expression: sanitized
  ---
- /status
- 
 -  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
++  >_ MeshAgent Codex (v0.175.0-meshagent.1)
  
-   Visit
-   https://chatgpt.com/codex/settings/usage for
-diff --git a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__transcript_overlay_status_rate_limit_refresh.snap b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__transcript_overlay_status_rate_limit_refresh.snap
-index f7871d8..c180675 100644
---- a/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__transcript_overlay_status_rate_limit_refresh.snap
-+++ b/codex-rs/tui/src/status/snapshots/codex_tui__status__tests__transcript_overlay_status_rate_limit_refresh.snap
-@@ -6,7 +6,7 @@ before:
- / T R A N S C R I P T / / / / / / / / / / / / / / / / / / / / / / / / / / / / /
- /status
- 
--  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
- 
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
-   information on rate limits and credits
-@@ -38,7 +38,7 @@ after:
- / T R A N S C R I P T / / / / / / / / / / / / / / / / / / / / / / / / / / / / /
- /status
- 
--  >_ OpenAI Codex (v0.0.0)
-+  >_ MeshAgent Codex (v0.160.0-meshagent.1)
- 
-   Visit https://chatgpt.com/codex/settings/usage for up-to-date
-   information on rate limits and credits
+   Visit https://chatgpt.com/settings/usage for
+   up-to-date
 diff --git a/codex-rs/tui/src/version.rs b/codex-rs/tui/src/version.rs
-index 8c8d108..0591dfe 100644
+index 8c8d108d..0591dfe9 100644
 --- a/codex-rs/tui/src/version.rs
 +++ b/codex-rs/tui/src/version.rs
 @@ -1,2 +1,5 @@
@@ -2629,11 +2941,42 @@ index 8c8d108..0591dfe 100644
 +
 +/// The product name shown by the MeshAgent Codex distribution.
 +pub const CODEX_PRODUCT_NAME: &str = "MeshAgent Codex";
+diff --git a/codex-rs/tui/tests/suite/external_editor_tests.rs b/codex-rs/tui/tests/suite/external_editor_tests.rs
+index c14aaf82..6a2cf5ac 100644
+--- a/codex-rs/tui/tests/suite/external_editor_tests.rs
++++ b/codex-rs/tui/tests/suite/external_editor_tests.rs
+@@ -77,7 +77,7 @@ fn external_editors_keep_the_screen_and_return_the_draft() -> Result<()> {
+             terminal.wait_for_screen("Save and close external editor to continue.")?;
+             ensure!(terminal.screen_contains("initial draft"));
+             if fullscreen {
+-                ensure!(terminal.screen_contains("OpenAI Codex"));
++                ensure!(terminal.screen_contains("MeshAgent Codex"));
+                 ensure!(terminal.screen_contains("GPT-5.6-Terra"));
+             }
+             ensure!(
 diff --git a/codex-rs/tui/tests/suite/focus_palette.rs b/codex-rs/tui/tests/suite/focus_palette.rs
-index fa47056..5336163 100644
+index 9cb1b9b8..dd9d321e 100644
 --- a/codex-rs/tui/tests/suite/focus_palette.rs
 +++ b/codex-rs/tui/tests/suite/focus_palette.rs
-@@ -392,7 +392,7 @@ impl PtyCodex {
+@@ -59,7 +59,7 @@ fn startup_finishes_when_launcher_restores_blocking_input() -> Result<()> {
+         return Err(std::io::Error::last_os_error().into());
+     }
+     terminal.write_input(b"\x1b[1;1R")?;
+-    while !terminal.screen_contains("OpenAI Codex") {
++    while !terminal.screen_contains("MeshAgent Codex") {
+         terminal.ensure_running()?;
+         ensure!(Instant::now() < deadline, "startup hung on blocking input");
+         terminal.read_output(Duration::from_millis(/*millis*/ 50))?;
+@@ -302,7 +302,7 @@ fn default_owned_screen_entry_paints_before_sync_ends_and_exit_clears_inline_dra
+     first_frame.process(&terminal.output[..end]);
+     let first_contents = first_frame.screen().contents();
+     ensure!(
+-        first_contents.contains("OpenAI Codex")
++        first_contents.contains("MeshAgent Codex")
+             && first_contents.contains("Ask Codex to do anything"),
+         "owned-screen synchronization ended before its first complete loading frame:\n{first_contents}"
+     );
+@@ -550,7 +550,7 @@ impl PtyCodex {
              self.read_output(Duration::from_millis(/*millis*/ 50))?;
              self.answer_startup_queries()?;
  
@@ -2642,21 +2985,34 @@ index fa47056..5336163 100644
                  return Ok(());
              }
  
+diff --git a/codex-rs/tui/tests/suite/gov_cloud_guidance_tests.rs b/codex-rs/tui/tests/suite/gov_cloud_guidance_tests.rs
+index ee79c7ca..202c6fcd 100644
+--- a/codex-rs/tui/tests/suite/gov_cloud_guidance_tests.rs
++++ b/codex-rs/tui/tests/suite/gov_cloud_guidance_tests.rs
+@@ -36,7 +36,7 @@ fn gov_cloud_startup_persists_only_acknowledgment() -> Result<()> {
+                     ensure!(status.success(), "quit exited with {status}");
+                     break;
+                 }
+-            } else if terminal.screen_contains("OpenAI Codex") {
++            } else if terminal.screen_contains("MeshAgent Codex") {
+                 break;
+             }
+             ensure!(Instant::now() < deadline, "{action} did not complete");
 diff --git a/codex-rs/utils/cli/src/config_override.rs b/codex-rs/utils/cli/src/config_override.rs
-index 61177dd..646fe4a 100644
+index 12873910..2c41d6a5 100644
 --- a/codex-rs/utils/cli/src/config_override.rs
 +++ b/codex-rs/utils/cli/src/config_override.rs
-@@ -18,7 +18,7 @@ use toml::Value;
- #[derive(Parser, Debug, Default, Clone)]
+@@ -20,7 +20,7 @@ use toml::Value;
  pub struct CliConfigOverrides {
-     /// Override a configuration value that would otherwise be loaded from
--    /// `~/.codex/config.toml`. Use a dotted path (`foo.bar.baz`) to override
-+    /// `~/.meshagent/codex/config.toml`. Use a dotted path (`foo.bar.baz`) to override
-     /// nested values. The `value` portion is parsed as TOML. If it fails to
-     /// parse as TOML, the raw string is used as a literal.
+     /// Deprecated. Override a legacy configuration key.
      ///
+-    /// Prefer a dedicated flag or set the key in `config.toml`.
++    /// Prefer a dedicated flag or set the key in `~/.meshagent/codex/config.toml`.
+     /// Use dotted paths for nested keys. Values are parsed as TOML
+     /// or, if parsing fails, as literal strings.
+     #[arg(
 diff --git a/codex-rs/utils/home-dir/src/lib.rs b/codex-rs/utils/home-dir/src/lib.rs
-index caa4356..dfc7498 100644
+index caa43569..dfc74984 100644
 --- a/codex-rs/utils/home-dir/src/lib.rs
 +++ b/codex-rs/utils/home-dir/src/lib.rs
 @@ -4,7 +4,7 @@ use std::path::PathBuf;

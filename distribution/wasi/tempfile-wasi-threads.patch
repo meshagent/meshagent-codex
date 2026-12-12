@@ -1,0 +1,22 @@
+--- a/src/env.rs
++++ b/src/env.rs
+@@ -47,5 +47,18 @@
+         .get()
+         .map(|p| p.to_owned())
+         // Don't cache this in case the user uses std::env::set to change the temporary directory.
+-        .unwrap_or_else(env::temp_dir)
++        .unwrap_or_else(platform_temp_dir)
+ }
++
++#[cfg(target_os = "wasi")]
++fn platform_temp_dir() -> PathBuf {
++    env::var_os("TMPDIR")
++        .map(PathBuf::from)
++        .filter(|path| path.is_absolute())
++        .unwrap_or_else(|| PathBuf::from("/tmp"))
++}
++
++#[cfg(not(target_os = "wasi"))]
++fn platform_temp_dir() -> PathBuf {
++    env::temp_dir()
++}

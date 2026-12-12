@@ -1,0 +1,44 @@
+From 70dcefa555d79f1f2db30af218bd3acfe2878077 Mon Sep 17 00:00:00 2001
+From: MeshAgent Codex <codex@meshagent.io>
+Date: Thu, 10 Dec 2026 23:51:29 -0800
+Subject: [PATCH] Enable Tokio socket I/O for the threaded WASI launcher
+
+---
+ codex-rs/arg0/Cargo.toml | 1 +
+ codex-rs/arg0/src/lib.rs | 8 +++++---
+ 2 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/codex-rs/arg0/Cargo.toml b/codex-rs/arg0/Cargo.toml
+index 149a02b..ca0e4f6 100644
+--- a/codex-rs/arg0/Cargo.toml
++++ b/codex-rs/arg0/Cargo.toml
+@@ -33,6 +33,7 @@ tokio = { workspace = true, features = ["rt-multi-thread"] }
+ tokio = { workspace = true, features = ["rt", "time"] }
+ 
+ [target.'cfg(all(target_os = "wasi", target_env = "p1"))'.dependencies]
++tokio = { workspace = true, features = ["net"] }
+ which = { workspace = true }
+ 
+ [target.'cfg(windows)'.dependencies]
+diff --git a/codex-rs/arg0/src/lib.rs b/codex-rs/arg0/src/lib.rs
+index 5631c50..536848f 100644
+--- a/codex-rs/arg0/src/lib.rs
++++ b/codex-rs/arg0/src/lib.rs
+@@ -310,9 +310,11 @@ fn linux_sandbox_exe_path(
+ 
+ #[cfg(target_os = "wasi")]
+ fn build_wasi_runtime() -> std::io::Result<tokio::runtime::Runtime> {
+-    tokio::runtime::Builder::new_current_thread()
+-        .enable_time()
+-        .build()
++    let mut builder = tokio::runtime::Builder::new_current_thread();
++    builder.enable_time();
++    #[cfg(target_env = "p1")]
++    builder.enable_io();
++    builder.build()
+ }
+ 
+ #[cfg(not(target_os = "wasi"))]
+-- 
+2.56.1
+

@@ -1,0 +1,193 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index c8c76f1..d70a44a 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -214,11 +214,6 @@ version = "1.0.11"
+ version = "0.8"
+ optional = true
+ 
+-[dependencies.socket2]
+-version = "0.6"
+-features = ["all"]
+-optional = true
+-
+ [dependencies.sync_wrapper]
+ version = "1.0.2"
+ 
+@@ -299,3 +294,8 @@ unreachable_pub = "warn"
+ 
+ [lints.rustdoc]
+ broken_intra_doc_links = "deny"
++
++[target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies.socket2]
++version = "0.6"
++features = ["all"]
++optional = true
+diff --git a/src/transport/channel/uds_connector.rs b/src/transport/channel/uds_connector.rs
+index a67c4a4..84b012d 100644
+--- a/src/transport/channel/uds_connector.rs
++++ b/src/transport/channel/uds_connector.rs
+@@ -9,10 +9,10 @@ use tower::Service;
+ 
+ use crate::status::ConnectError;
+ 
+-#[cfg(not(target_os = "windows"))]
++#[cfg(not(any(target_os = "windows", all(target_os = "wasi", target_env = "p1"))))]
+ use tokio::net::UnixStream;
+ 
+-#[cfg(not(target_os = "windows"))]
++#[cfg(not(any(target_os = "windows", all(target_os = "wasi", target_env = "p1"))))]
+ async fn connect_uds(uds_path: String) -> Result<UnixStream, ConnectError> {
+     UnixStream::connect(uds_path)
+         .await
+@@ -21,7 +21,7 @@ async fn connect_uds(uds_path: String) -> Result<UnixStream, ConnectError> {
+ 
+ // Dummy type that will allow us to compile and match trait bounds
+ // but is never used.
+-#[cfg(target_os = "windows")]
++#[cfg(any(target_os = "windows", all(target_os = "wasi", target_env = "p1")))]
+ #[allow(dead_code)]
+ type UnixStream = tokio::io::DuplexStream;
+ 
+@@ -32,6 +32,14 @@ async fn connect_uds(_uds_path: String) -> Result<UnixStream, ConnectError> {
+     ))
+ }
+ 
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++async fn connect_uds(_uds_path: String) -> Result<UnixStream, ConnectError> {
++    Err(ConnectError(Box::new(std::io::Error::new(
++        std::io::ErrorKind::Unsupported,
++        "Unix streams are unavailable on the WASI Tonic target",
++    ))))
++}
++
+ pub(crate) struct UdsConnector {
+     uds_filepath: String,
+ }
+diff --git a/src/transport/server/incoming.rs b/src/transport/server/incoming.rs
+index 3e03ce7..c2125d0 100644
+--- a/src/transport/server/incoming.rs
++++ b/src/transport/server/incoming.rs
+@@ -1,10 +1,14 @@
+ use std::{
+-    net::{SocketAddr, TcpListener as StdTcpListener},
++    net::SocketAddr,
+     pin::Pin,
+     task::{Context, Poll},
+     time::Duration,
+ };
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++use std::net::TcpListener as StdTcpListener;
++
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use socket2::TcpKeepalive;
+ use tokio::net::{TcpListener, TcpStream};
+ use tokio_stream::{wrappers::TcpListenerStream, Stream};
+@@ -18,6 +22,7 @@ use tracing::warn;
+ pub struct TcpIncoming {
+     inner: TcpListenerStream,
+     nodelay: Option<bool>,
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+     keepalive: Option<TcpKeepalive>,
+     keepalive_time: Option<Duration>,
+     keepalive_interval: Option<Duration>,
+@@ -57,10 +62,16 @@ impl TcpIncoming {
+     /// # Ok(())
+     /// # }
+     pub fn bind(addr: SocketAddr) -> std::io::Result<Self> {
+-        let std_listener = StdTcpListener::bind(addr)?;
+-        std_listener.set_nonblocking(true)?;
+-
+-        Ok(TcpListener::from_std(std_listener)?.into())
++        #[cfg(all(target_os = "wasi", target_env = "p1"))]
++        {
++            Ok(TcpListener::bind_flocker(addr)?.into())
++        }
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++        {
++            let std_listener = StdTcpListener::bind(addr)?;
++            std_listener.set_nonblocking(true)?;
++            Ok(TcpListener::from_std(std_listener)?.into())
++        }
+     }
+ 
+     /// Sets the `TCP_NODELAY` option on the accepted connection.
+@@ -72,6 +83,7 @@ impl TcpIncoming {
+     pub fn with_keepalive(self, keepalive_time: Option<Duration>) -> Self {
+         Self {
+             keepalive_time,
++            #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+             keepalive: make_keepalive(
+                 keepalive_time,
+                 self.keepalive_interval,
+@@ -85,6 +97,7 @@ impl TcpIncoming {
+     pub fn with_keepalive_interval(self, keepalive_interval: Option<Duration>) -> Self {
+         Self {
+             keepalive_interval,
++            #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+             keepalive: make_keepalive(
+                 self.keepalive_time,
+                 keepalive_interval,
+@@ -98,6 +111,7 @@ impl TcpIncoming {
+     pub fn with_keepalive_retries(self, keepalive_retries: Option<u32>) -> Self {
+         Self {
+             keepalive_retries,
++            #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+             keepalive: make_keepalive(
+                 self.keepalive_time,
+                 self.keepalive_interval,
+@@ -118,6 +132,7 @@ impl From<TcpListener> for TcpIncoming {
+         Self {
+             inner: TcpListenerStream::new(listener),
+             nodelay: None,
++            #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+             keepalive: None,
+             keepalive_time: None,
+             keepalive_interval: None,
+@@ -130,17 +145,37 @@ impl Stream for TcpIncoming {
+     type Item = std::io::Result<TcpStream>;
+ 
+     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
++        #[cfg(all(target_os = "wasi", target_env = "p1"))]
++        let configured = {
++            let nodelay = self.nodelay;
++            let keepalive = self.keepalive_time.is_some()
++                || self.keepalive_interval.is_some()
++                || self.keepalive_retries.is_some();
++            self.inner
++                .as_mut()
++                .set_flocker_accept_options(nodelay, keepalive)
++        };
+         let polled = Pin::new(&mut self.inner).poll_next(cx);
+ 
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+         if let Poll::Ready(Some(Ok(stream))) = &polled {
+             set_accepted_socket_options(stream, self.nodelay, &self.keepalive);
+         }
++        #[cfg(all(target_os = "wasi", target_env = "p1"))]
++        if !configured {
++            if let (Poll::Ready(Some(Ok(stream))), Some(nodelay)) = (&polled, self.nodelay) {
++                if let Err(error) = stream.set_nodelay(nodelay) {
++                    warn!("error trying to set TCP_NODELAY: {error}");
++                }
++            }
++        }
+ 
+         polled
+     }
+ }
+ 
+ // Consistent with hyper-0.14, this function does not return an error.
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ fn set_accepted_socket_options(
+     stream: &TcpStream,
+     nodelay: Option<bool>,
+@@ -160,6 +195,7 @@ fn set_accepted_socket_options(
+     }
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ fn make_keepalive(
+     keepalive_time: Option<Duration>,
+     keepalive_interval: Option<Duration>,

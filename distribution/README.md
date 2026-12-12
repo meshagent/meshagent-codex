@@ -17,11 +17,14 @@ repository. Do not copy a materialized OpenAI Codex checkout into this tree.
 
 ## Current distribution
 
-- Upstream: `openai/codex` tag `rust-v0.160.0`
-- Upstream commit: `a956835d020762cb2b570053af06f643a11c0ecc`
-- Distribution version: `0.160.0-meshagent.1`
+- Upstream: `openai/codex` tag `rust-v0.175.0`
+- Upstream commit: `e238de1bcd1053af0d24da373a37391f5dd4df63`
+- Distribution version: `0.175.0-meshagent.1`
 - Default state directory: `~/.meshagent/codex`
 - Installed command name: `codex`
+
+Codex 0.175.0 deprecates `-c` and `--config` and limits them to legacy keys.
+Use dedicated flags or `config.toml` for other settings.
 
 `MESHAGENT_CODEX_HOME` is the only state-root override. The distribution does
 not inherit `CODEX_HOME`, so an official Codex process and a MeshAgent Codex
@@ -142,6 +145,7 @@ Windows installation tests have passed.
 Materialization needs Git and network access to GitHub. Rust commands use the
 toolchain pinned by upstream. Tests require `just` and `cargo-nextest`; the full
 upstream formatter may also require the non-Rust tools documented by upstream.
+The Code Mode and installed-package smoke scripts use Python and `h2==4.4.1`.
 
 ## Quick start
 
@@ -167,6 +171,39 @@ in this repository.
 
 `build --cli-only` runs `cargo build --locked --release -p codex-cli --bin codex`
 and stages only the CLI, for local builds that do not need JavaScript Code Mode.
+
+For FlockerOS, install the `wasm32-wasip1-threads` Rust target and set
+`WASI_SDK_PATH` to a WASI SDK with Clang, Clang++, and LLVM ar. Build the
+interactive CLI, `exec` subcommand, and SpiderMonkey Code Mode helper with:
+
+```sh
+./codex-distribution build --target wasm32-wasip1-threads
+```
+
+The full build also needs Node.js and npm for the pinned component build. The
+build prints the path to the staged `dist/codex.wasm`. Keep
+`codex-code-mode-host` and `codex-code-mode-cell.wasm` beside the mounted CLI.
+The threaded WASI host retains the normal gRPC protocol and starts an isolated
+SpiderMonkey component process per cell. The component has pipe and clock
+imports and delegates shell calls back to Codex. The WASI component omits
+`Intl` and native Code Mode UI plugins. Use `--cli-only` for a smaller build
+when JavaScript Code Mode is unnecessary. The threaded export
+uses FlockerOS console, process, filesystem, and networking capabilities. In
+FlockerOS Terminal, start Codex from the guest namespace root (`cd /`) so its
+Preview 1 preopen covers the paths it needs. Use `-C <project-directory>` to
+choose the workspace and point `MESHAGENT_CODEX_HOME` at an existing writable
+guest directory when the shell does not set an absolute `HOME`.
+
+MeshAgent sign-in reads and saves `$HOME/.meshagent/settings.json` when
+`HOME` is an absolute guest path. With only `MESHAGENT_CODEX_HOME` set, it
+uses `meshagent/settings.json` under that state root. Use a persistent guest
+directory to keep those settings after restarting FlockerOS. Sign-in asks
+the FlockerOS desktop to open the URL in its configured browser and listens
+for the OAuth callback on the local loopback address. The displayed URL also
+works when the desktop opener is unavailable.
+
+Native distributions use the V8 Code Mode host. The desktop daemon updater
+requires its native platform build.
 
 `build --target x86_64-apple-darwin` cross-compiles with the native compiler and
 stages both executables from Cargo's `target/x86_64-apple-darwin/release`

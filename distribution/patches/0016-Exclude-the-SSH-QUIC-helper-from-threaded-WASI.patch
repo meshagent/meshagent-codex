@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MeshAgent Codex Build <codex-build@meshagent.com>
+Date: Thu, 10 Dec 2026 19:46:00 -0800
+Subject: [PATCH] Exclude the SSH QUIC helper from threaded WASI
+
+The hidden SSH ProxyCommand requires its native UDP and HTTP/3 stack.
+Keep its existing implementation on the original targets while the
+threaded Preview 1 CLI uses Flocker TCP and HTTP devices.
+
+---
+ codex-rs/cli/Cargo.toml  | 6 ++++--
+ codex-rs/cli/src/main.rs | 7 +++++++
+ 2 files changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/codex-rs/cli/Cargo.toml b/codex-rs/cli/Cargo.toml
+index 7f208bd..fa6ecfc 100644
+--- a/codex-rs/cli/Cargo.toml
++++ b/codex-rs/cli/Cargo.toml
+@@ -66,7 +66,6 @@ codex-models-manager = { workspace = true }
+ codex-plugin = { workspace = true }
+ codex-protocol = { workspace = true }
+ codex-responses-api-proxy = { workspace = true }
+-codex-tcp-tunnel = { workspace = true }
+ codex-rmcp-client = { workspace = true }
+ codex-rollout = { workspace = true }
+ codex-rollout-trace = { workspace = true }
+@@ -83,7 +82,6 @@ codex-utils-path-uri = { workspace = true }
+ codex-utils-redacted-string = { workspace = true }
+ codex-websocket-auth = { workspace = true }
+ crossterm = { workspace = true, features = ["event-stream"] }
+-filedescriptor = "0.8.3"
+ futures = { workspace = true }
+ http = { workspace = true }
+ libc = { workspace = true }
+@@ -116,6 +114,10 @@ unicode-segmentation = { workspace = true }
+ url = { workspace = true }
+ which = { workspace = true }
+ 
++[target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies]
++codex-tcp-tunnel = { workspace = true }
++filedescriptor = "0.8.3"
++
+ [target.'cfg(all(target_os = "linux", target_env = "musl", any(target_arch = "x86_64", target_arch = "aarch64")))'.dependencies]
+ tikv-jemallocator = { workspace = true }
+ 
+diff --git a/codex-rs/cli/src/main.rs b/codex-rs/cli/src/main.rs
+index 53c393a..5a4b317 100644
+--- a/codex-rs/cli/src/main.rs
++++ b/codex-rs/cli/src/main.rs
+@@ -112,6 +112,7 @@ use codex_login::AuthManager;
+ use codex_memories_write::clear_memory_roots_contents;
+ use codex_models_manager::bundled_models_response;
+ use codex_models_manager::manager::RefreshStrategy;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use codex_protocol::auth::AuthMode;
+ use codex_protocol::protocol::AskForApproval;
+ use codex_protocol::user_input::UserInput;
+@@ -153,6 +154,7 @@ enum Subcommand {
+     Agents(AgentsCommand),
+ 
+     /// Internal: forward SSH stdio or a local TCP socket through an HTTP/3 CONNECT proxy.
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+     #[clap(hide = true)]
+     TcpTunnel(codex_tcp_tunnel::Args),
+ 
+@@ -1132,6 +1134,7 @@ fn main() -> anyhow::Result<()> {
+ // ProxyCommand needs to send EOF to OpenSSH while it can still read stdin.
+ // Dropping tokio::io::stdout() leaves the process-wide pipe open. Give the
+ // relay sole ownership of that pipe and send any later stdout to the null device.
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ fn ssh_stdout() -> anyhow::Result<tokio::fs::File> {
+     let null = std::fs::File::create(if cfg!(windows) { "NUL" } else { "/dev/null" })?;
+     let stdout = filedescriptor::FileDescriptor::redirect_stdio(
+@@ -1264,9 +1267,11 @@ async fn dispatch_cli(
+                 arg0_paths,
+             )));
+         }
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+         Some(Subcommand::TcpTunnel(args)) if args.token_file.is_some() => {
+             codex_tcp_tunnel::run_ssh_proxy_from_file(args, ssh_stdout()?).await?;
+         }
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+         Some(Subcommand::TcpTunnel(args)) => {
+             let config =
+                 cloud_config::load_config(&root_config_overrides, LoaderOverrides::default())
+@@ -2581,6 +2586,7 @@ fn unsupported_subcommand_name_for_strict_config(
+         Some(Subcommand::Execpolicy(_)) => Some("execpolicy"),
+         Some(Subcommand::ResponsesApiProxy(_)) => Some("responses-api-proxy"),
+         Some(Subcommand::Features(_)) => Some("features"),
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+         Some(Subcommand::TcpTunnel(_)) => Some("tcp-tunnel"),
+     }
+ }
+@@ -3658,6 +3664,7 @@ enabled = true
+         insta::assert_snapshot!(local_flags.join("\n"), @"-C, --cd <DIR>");
+     }
+ 
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+     #[test]
+     fn tcp_tunnel_is_hidden_and_accepts_an_ssh_proxy_route() {
+         let root_help = help_from_args(&["codex", "--help"]);

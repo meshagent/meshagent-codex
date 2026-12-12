@@ -1,0 +1,532 @@
+From 8956d8ffd1ac921652531e9271bb4aa95b662901 Mon Sep 17 00:00:00 2001
+From: MeshAgent Codex <codex@meshagent.io>
+Date: Thu, 10 Dec 2026 23:02:33 -0800
+Subject: [PATCH] Use Flocker advisory locks for WASI installation and rollouts
+
+---
+ codex-rs/Cargo.lock                           |   2 +
+ codex-rs/rollout/src/maintenance.rs           |  17 +-
+ codex-rs/rollout/src/session_index.rs         |  19 ++-
+ codex-rs/rollout/src/writer_lock.rs           |  72 +++++---
+ codex-rs/runtime-agent-instance/Cargo.toml    |   3 +
+ .../src/installation_id.rs                    |  19 ++-
+ codex-rs/utils/path-utils/Cargo.toml          |   3 +
+ codex-rs/utils/path-utils/src/wasi.rs         |   3 +
+ .../path-utils/src/wasi/advisory_lock.rs      | 157 ++++++++++++++++++
+ 9 files changed, 251 insertions(+), 44 deletions(-)
+ create mode 100644 codex-rs/utils/path-utils/src/wasi/advisory_lock.rs
+
+diff --git a/codex-rs/Cargo.lock b/codex-rs/Cargo.lock
+index 2151a99..8d09dfd 100644
+--- a/codex-rs/Cargo.lock
++++ b/codex-rs/Cargo.lock
+@@ -5071,6 +5071,7 @@ dependencies = [
+  "codex-http-client",
+  "codex-login",
+  "codex-utils-absolute-path",
++ "codex-utils-path",
+  "codex-utils-redacted-string",
+  "ed25519-dalek",
+  "futures",
+@@ -5800,6 +5801,7 @@ dependencies = [
+  "dunce",
+  "pretty_assertions",
+  "tempfile",
++ "tokio",
+  "windows-sys 0.61.2",
+ ]
+ 
+diff --git a/codex-rs/rollout/src/maintenance.rs b/codex-rs/rollout/src/maintenance.rs
+index 1e0a086..e5878ac 100644
+--- a/codex-rs/rollout/src/maintenance.rs
++++ b/codex-rs/rollout/src/maintenance.rs
+@@ -8,11 +8,12 @@
+ //! separate from compression's durable run marker, which throttles how often compression scans.
+ 
+ use std::fs;
+-use std::fs::File;
+-use std::fs::OpenOptions;
+ use std::io;
+ use std::path::Path;
+ 
++use crate::writer_lock::LockFile;
++use crate::writer_lock::open_lock;
++
+ const ROLLOUT_MAINTENANCE_LOCK: &str = "rollout-maintenance.lock";
+ 
+ #[cfg(test)]
+@@ -21,7 +22,7 @@ mod tests;
+ 
+ /// Holds exclusive ownership of operations that replace local rollout files.
+ pub struct RolloutMaintenanceGuard {
+-    file: File,
++    file: LockFile,
+ }
+ 
+ impl Drop for RolloutMaintenanceGuard {
+@@ -37,12 +38,10 @@ pub fn try_acquire_rollout_maintenance_lock(
+ ) -> io::Result<Option<RolloutMaintenanceGuard>> {
+     let directory = codex_home.join(".tmp");
+     fs::create_dir_all(&directory)?;
+-    let file = OpenOptions::new()
+-        .read(true)
+-        .write(true)
+-        .create(true)
+-        .truncate(false)
+-        .open(directory.join(ROLLOUT_MAINTENANCE_LOCK))?;
++    let file = open_lock(
++        &directory.join(ROLLOUT_MAINTENANCE_LOCK),
++        /*create*/ true,
++    )?;
+ 
+     match file.try_lock() {
+         Ok(()) => Ok(Some(RolloutMaintenanceGuard { file })),
+diff --git a/codex-rs/rollout/src/session_index.rs b/codex-rs/rollout/src/session_index.rs
+index e8b3fce..629710d 100644
+--- a/codex-rs/rollout/src/session_index.rs
++++ b/codex-rs/rollout/src/session_index.rs
+@@ -8,12 +8,15 @@ use std::io::ErrorKind;
+ use std::io::Write;
+ use std::path::Path;
+ use std::path::PathBuf;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use std::time::Duration;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use std::time::Instant;
+ use std::time::SystemTime;
+ 
+ use crate::reverse_jsonl_scanner::ReverseJsonlScanner;
+ use crate::reverse_jsonl_scanner::ScanOutcome;
++use crate::writer_lock::open_lock;
+ use codex_protocol::ThreadId;
+ use codex_protocol::protocol::SessionMetaLine;
+ use codex_protocol::protocol::SessionSource;
+@@ -124,14 +127,13 @@ async fn with_session_index_lock(
+     tokio::task::spawn_blocking(move || {
+         // Keep this file in place. If we replace it, another process can lock a new
+         // file while this update still holds the old file's lock.
+-        let file_lock = std::fs::OpenOptions::new()
+-            .create(true)
+-            .truncate(false)
+-            .read(true)
+-            .write(true)
+-            .open(lock_path)?;
+-        let deadline = Instant::now() + Duration::from_secs(/*secs*/ 30);
+-        loop {
++        let file_lock = open_lock(&lock_path, /*create*/ true)?;
++        #[cfg(all(target_os = "wasi", target_env = "p1"))]
++        file_lock.lock()?;
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++        {
++            let deadline = Instant::now() + Duration::from_secs(/*secs*/ 30);
++            loop {
+             match file_lock.try_lock() {
+                 Ok(()) => break,
+                 Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+@@ -146,6 +148,7 @@ async fn with_session_index_lock(
+                 Err(std::fs::TryLockError::Error(err)) => return Err(err),
+             }
+         }
++        }
+         update()
+     })
+     .await
+diff --git a/codex-rs/rollout/src/writer_lock.rs b/codex-rs/rollout/src/writer_lock.rs
+index 7ad0f8e..5cf5dce 100644
+--- a/codex-rs/rollout/src/writer_lock.rs
++++ b/codex-rs/rollout/src/writer_lock.rs
+@@ -2,8 +2,11 @@
+ //! Opening a thread lock file uses a bounded wait for home coordination. Cleanup
+ //! removes the file only if it can acquire exclusive coordination immediately.
+ 
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++pub(super) use codex_utils_path::wasi::advisory_lock::AdvisoryLock as LockFile;
+ use std::fs;
+-use std::fs::File;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++pub(super) use std::fs::File as LockFile;
+ use std::fs::OpenOptions;
+ use std::io;
+ use std::path::Path;
+@@ -11,7 +14,9 @@ use std::path::PathBuf;
+ use std::sync::Arc;
+ use std::sync::atomic::AtomicBool;
+ use std::sync::atomic::Ordering;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use std::time::Duration;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use std::time::Instant;
+ 
+ use codex_protocol::ThreadId;
+@@ -30,7 +35,7 @@ pub struct WriterLockCoordinator {
+ pub struct WriterLockGuard {
+     coordinator: Arc<WriterLockCoordinator>,
+     path: PathBuf,
+-    file: Option<File>,
++    file: Option<LockFile>,
+ }
+ 
+ impl WriterLockCoordinator {
+@@ -57,23 +62,20 @@ impl WriterLockCoordinator {
+                 warn!("failed to clean up stale thread writer locks: {err}");
+             }
+         } else {
++            #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+             Self::wait_for_coordination(|| file.try_lock_shared())?;
++            #[cfg(all(target_os = "wasi", target_env = "p1"))]
++            file.lock_shared()?;
+         }
+         let _coordination_lock = file;
+ 
+         let path = self.directory.join(format!("{thread_id}.lock"));
+-        let file = OpenOptions::new()
+-            .read(true)
+-            .write(true)
+-            .create(true)
+-            .truncate(false)
+-            .open(&path)
+-            .map_err(|err| {
+-                io::Error::other(format!(
+-                    "failed to open thread writer lock {}: {err}",
+-                    path.display()
+-                ))
+-            })?;
++        let file = open_lock(&path, /*create*/ true).map_err(|err| {
++            io::Error::other(format!(
++                "failed to open thread writer lock {}: {err}",
++                path.display()
++            ))
++        })?;
+ 
+         match file.try_lock() {
+             Ok(()) => {}
+@@ -104,10 +106,10 @@ impl WriterLockCoordinator {
+     pub(crate) fn try_acquire_for_publication(
+         &self,
+         thread_id: ThreadId,
+-    ) -> io::Result<Option<File>> {
++    ) -> io::Result<Option<LockFile>> {
+         let coordination_lock = self.lock_coordination()?;
+         let path = self.directory.join(format!("{thread_id}.lock"));
+-        match OpenOptions::new().read(true).write(true).open(path) {
++        match open_lock(&path, /*create*/ false) {
+             Ok(file) => match file.try_lock() {
+                 Ok(()) => Ok(Some(coordination_lock)),
+                 Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+@@ -118,22 +120,24 @@ impl WriterLockCoordinator {
+         }
+     }
+ 
+-    fn open_coordination(&self) -> io::Result<File> {
++    fn open_coordination(&self) -> io::Result<LockFile> {
+         fs::create_dir_all(&self.directory)?;
+-        OpenOptions::new()
+-            .read(true)
+-            .write(true)
+-            .create(true)
+-            .truncate(false)
+-            .open(self.directory.join(COORDINATION_LOCK_FILE))
++        open_lock(
++            &self.directory.join(COORDINATION_LOCK_FILE),
++            /*create*/ true,
++        )
+     }
+ 
+-    fn lock_coordination(&self) -> io::Result<File> {
++    fn lock_coordination(&self) -> io::Result<LockFile> {
+         let file = self.open_coordination()?;
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+         Self::wait_for_coordination(|| file.try_lock())?;
++        #[cfg(all(target_os = "wasi", target_env = "p1"))]
++        file.lock()?;
+         Ok(file)
+     }
+ 
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+     fn wait_for_coordination(
+         try_lock: impl Fn() -> Result<(), fs::TryLockError>,
+     ) -> io::Result<()> {
+@@ -169,7 +173,7 @@ impl WriterLockCoordinator {
+             }
+ 
+             let path = entry.path();
+-            let file = match OpenOptions::new().read(true).write(true).open(&path) {
++            let file = match open_lock(&path, /*create*/ false) {
+                 Ok(file) => file,
+                 Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                 Err(err) => {
+@@ -205,6 +209,24 @@ impl WriterLockCoordinator {
+     }
+ }
+ 
++pub(super) fn open_lock(path: &Path, create: bool) -> io::Result<LockFile> {
++    let file = OpenOptions::new()
++        .read(true)
++        .write(true)
++        .create(create)
++        .truncate(false)
++        .open(path)?;
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++    {
++        Ok(file)
++    }
++    #[cfg(all(target_os = "wasi", target_env = "p1"))]
++    {
++        drop(file);
++        LockFile::open(path)
++    }
++}
++
+ impl Drop for WriterLockGuard {
+     fn drop(&mut self) {
+         let coordination_lock = match self.coordinator.open_coordination() {
+diff --git a/codex-rs/runtime-agent-instance/Cargo.toml b/codex-rs/runtime-agent-instance/Cargo.toml
+index 9b8b96f..d6ae72b 100644
+--- a/codex-rs/runtime-agent-instance/Cargo.toml
++++ b/codex-rs/runtime-agent-instance/Cargo.toml
+@@ -30,6 +30,9 @@ url = { workspace = true }
+ uuid = { workspace = true, features = ["serde", "v4"] }
+ zeroize = { workspace = true }
+ 
++[target.'cfg(all(target_os = "wasi", target_env = "p1"))'.dependencies]
++codex-utils-path = { workspace = true }
++
+ [dev-dependencies]
+ bytes = { workspace = true }
+ futures = { workspace = true }
+diff --git a/codex-rs/runtime-agent-instance/src/installation_id.rs b/codex-rs/runtime-agent-instance/src/installation_id.rs
+index aad3102..9d76441 100644
+--- a/codex-rs/runtime-agent-instance/src/installation_id.rs
++++ b/codex-rs/runtime-agent-instance/src/installation_id.rs
+@@ -11,6 +11,8 @@ use std::os::unix::fs::OpenOptionsExt;
+ use std::os::unix::fs::PermissionsExt;
+ 
+ use codex_utils_absolute_path::AbsolutePathBuf;
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++use codex_utils_path::wasi::advisory_lock::AdvisoryLock;
+ use tokio::fs;
+ use uuid::Uuid;
+ 
+@@ -29,14 +31,27 @@ pub async fn resolve_installation_id(codex_home: &AbsolutePathBuf) -> Result<Str
+         }
+ 
+         let mut file = options.open(&path)?;
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+         file.lock_shared()?;
++        #[cfg(all(target_os = "wasi", target_env = "p1"))]
++        let lock = AdvisoryLock::open(path.as_path())?;
++        #[cfg(all(target_os = "wasi", target_env = "p1"))]
++        lock.lock_shared()?;
+         let mut contents = String::new();
+         file.read_to_string(&mut contents)?;
+         if Uuid::parse_str(contents.trim()).is_err() {
+             // Another process can initialize the ID while we switch locks. Read it again
+             // under the exclusive lock before deciding whether to create a new one.
+-            file.unlock()?;
+-            file.lock()?;
++            #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++            {
++                file.unlock()?;
++                file.lock()?;
++            }
++            #[cfg(all(target_os = "wasi", target_env = "p1"))]
++            {
++                lock.unlock()?;
++                lock.lock()?;
++            }
+             file.seek(SeekFrom::Start(0))?;
+             contents.clear();
+             file.read_to_string(&mut contents)?;
+diff --git a/codex-rs/utils/path-utils/Cargo.toml b/codex-rs/utils/path-utils/Cargo.toml
+index c4cc1c7..380145b 100644
+--- a/codex-rs/utils/path-utils/Cargo.toml
++++ b/codex-rs/utils/path-utils/Cargo.toml
+@@ -12,6 +12,9 @@ codex-utils-absolute-path = { workspace = true }
+ dunce = { workspace = true }
+ tempfile = { workspace = true }
+ 
++[target.'cfg(all(target_os = "wasi", target_env = "p1"))'.dependencies]
++tokio = { workspace = true, features = ["io-util", "process", "rt", "sync", "time"] }
++
+ [target.'cfg(windows)'.dependencies]
+ windows-sys = { workspace = true, features = [
+     "Win32_Foundation",
+diff --git a/codex-rs/utils/path-utils/src/wasi.rs b/codex-rs/utils/path-utils/src/wasi.rs
+index 9f18706..b0e11e6 100644
+--- a/codex-rs/utils/path-utils/src/wasi.rs
++++ b/codex-rs/utils/path-utils/src/wasi.rs
+@@ -1,5 +1,8 @@
+ //! Files exposed by the WASI guest namespace.
+ 
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++pub mod advisory_lock;
++
+ use std::ffi::OsString;
+ use std::fs::File;
+ use std::io::Read;
+diff --git a/codex-rs/utils/path-utils/src/wasi/advisory_lock.rs b/codex-rs/utils/path-utils/src/wasi/advisory_lock.rs
+new file mode 100644
+index 0000000..75d5597
+--- /dev/null
++++ b/codex-rs/utils/path-utils/src/wasi/advisory_lock.rs
+@@ -0,0 +1,157 @@
++//! Flocker Preview 1 whole-file advisory locks.
++use std::ffi::OsStr;
++use std::fs::File;
++use std::fs::OpenOptions;
++use std::fs::TryLockError;
++use std::io;
++use std::io::Read;
++use std::io::Write;
++use std::path::Path;
++use std::sync::mpsc;
++use std::thread;
++
++const WASI_ERRNO_NODEV: i32 = 43;
++
++type LockCommand = (&'static [u8], mpsc::Sender<io::Result<()>>);
++
++/// A guest lock conversation whose control descriptor stays on its opening thread.
++/// Preview 1 threads do not share newly opened descriptor slots.
++pub struct AdvisoryLock {
++    commands: Option<mpsc::Sender<LockCommand>>,
++    worker: Option<thread::JoinHandle<()>>,
++}
++
++impl AdvisoryLock {
++    pub fn open(path: &Path) -> io::Result<Self> {
++        let path = path.canonicalize()?;
++        let (commands, operations) = mpsc::channel::<LockCommand>();
++        let (started, initialization) = mpsc::channel();
++        let worker = thread::Builder::new()
++            .name("codex-file-lock".into())
++            .spawn(move || match open_conversation(&path) {
++                Ok(mut control) => {
++                    if started.send(Ok(())).is_ok() {
++                        for (command, result) in operations {
++                            let _ = result.send(write_record(&mut control, command));
++                        }
++                    }
++                }
++                Err(error) => {
++                    let _ = started.send(Err(error));
++                }
++            })?;
++        let lock = Self {
++            commands: Some(commands),
++            worker: Some(worker),
++        };
++        initialization.recv().map_err(io::Error::other)??;
++        Ok(lock)
++    }
++
++    pub fn lock(&self) -> io::Result<()> {
++        self.command(b"set blocking-exclusive 0 -1")
++    }
++
++    pub fn lock_shared(&self) -> io::Result<()> {
++        self.command(b"set blocking-shared 0 -1")
++    }
++
++    pub fn try_lock(&self) -> Result<(), TryLockError> {
++        self.command(b"set exclusive 0 -1").map_err(|error| {
++            if error.kind() == io::ErrorKind::WouldBlock {
++                TryLockError::WouldBlock
++            } else {
++                TryLockError::Error(error)
++            }
++        })
++    }
++
++    pub fn unlock(&self) -> io::Result<()> {
++        self.command(b"set unlock 0 -1")
++    }
++
++    fn command(&self, command: &'static [u8]) -> io::Result<()> {
++        let (reply, result) = mpsc::channel();
++        self.commands
++            .as_ref()
++            .expect("live lock worker")
++            .send((command, reply))
++            .map_err(io::Error::other)?;
++        result.recv().map_err(io::Error::other)?
++    }
++}
++
++impl Drop for AdvisoryLock {
++    fn drop(&mut self) {
++        drop(self.commands.take());
++        if let Some(worker) = self.worker.take() {
++            // The device revokes ownership when its retained control file closes.
++            let _ = worker.join();
++        }
++    }
++}
++
++fn open_conversation(path: &Path) -> io::Result<File> {
++    let bytes = path.as_os_str().as_encoded_bytes();
++    if !bytes.starts_with(b"/") || bytes.len() >= 4096 || bytes.contains(&0) {
++        return Err(io::Error::new(
++            io::ErrorKind::InvalidInput,
++            "invalid lock path",
++        ));
++    }
++
++    let mut control = OpenOptions::new()
++        .read(true)
++        .write(true)
++        .open("/dev/lock/clone")?;
++    let mut identity = String::new();
++    (&mut control).take(22).read_to_string(&mut identity)?;
++    let identifier = identity
++        .strip_suffix('\n')
++        .and_then(|text| text.parse::<u64>().ok().filter(|id| id.to_string() == text))
++        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid lock conversation"))?;
++
++    write_record(&mut control, b"ownership conversation")?;
++    let location = format!("/dev/lock/{identifier}/path");
++    match OpenOptions::new().write(true).open(&location) {
++        Ok(mut file) => write_record(&mut file, bytes)?,
++        Err(error) if error.raw_os_error() == Some(WASI_ERRNO_NODEV) => {
++            stage_lock_path(path, &location)?;
++        }
++        Err(error) => return Err(error),
++    }
++    Ok(control)
++}
++
++fn stage_lock_path(path: &Path, location: &str) -> io::Result<()> {
++    // Some Flocker Preview 1 hosts expose the clone but cannot traverse the
++    // numbered paths. The Plan 9 shell can stage the path without replacing the
++    // lock conversation. Keep both operands as arguments, outside the script.
++    let runtime = tokio::runtime::Builder::new_current_thread()
++        .enable_time()
++        .build()?;
++    let outcome = runtime.block_on(
++        tokio::process::Command::new("/bin/rc")
++            .args([
++                OsStr::new("-c"),
++                OsStr::new("echo -n $1 > $2"),
++                path.as_os_str(),
++                OsStr::new(location),
++            ])
++            .output(),
++    )?;
++    if !outcome.status.success() {
++        return Err(io::Error::other(format!(
++            "stage lock path {location}: {}",
++            String::from_utf8_lossy(&outcome.stderr).trim(),
++        )));
++    }
++    Ok(())
++}
++
++fn write_record(file: &mut File, bytes: &[u8]) -> io::Result<()> {
++    if file.write(bytes)? != bytes.len() {
++        return Err(io::Error::new(io::ErrorKind::WriteZero, "short lock write"));
++    }
++    Ok(())
++}
+-- 
+2.56.1
+

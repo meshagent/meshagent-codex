@@ -1,0 +1,35 @@
+From 2abaed0236b7dba9315fcf6a66fbd09422108f5d Mon Sep 17 00:00:00 2001
+From: MeshAgent Codex <codex@meshagent.io>
+Date: Thu, 10 Dec 2026 22:12:43 -0800
+Subject: [PATCH] Identify embedded defaults using the WASI invocation name
+
+---
+ codex-rs/config/src/loader/mod.rs | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/codex-rs/config/src/loader/mod.rs b/codex-rs/config/src/loader/mod.rs
+index f85fb98..68adfb9 100644
+--- a/codex-rs/config/src/loader/mod.rs
++++ b/codex-rs/config/src/loader/mod.rs
+@@ -223,7 +223,18 @@ pub async fn load_config_layers_state(
+             resolve_relative_paths_in_config_toml(config, base_dir)?,
+         )
+     } else {
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+         let file = AbsolutePathBuf::from_absolute_path(std::env::current_exe()?)?;
++        #[cfg(all(target_os = "wasi", target_env = "p1"))]
++        let file = {
++            // Preview 1 only supplies the guest's invocation name. This path
++            // labels the embedded layer and is never opened to load defaults.
++            let invoked_as = std::env::args_os()
++                .next()
++                .filter(|name| !name.is_empty())
++                .unwrap_or_else(|| "codex".into());
++            AbsolutePathBuf::relative_to_current_dir(invoked_as)?
++        };
+         let raw_toml = include_str!("../../defaults.toml");
+         let config = toml::from_str(raw_toml).map_err(|error| {
+             io::Error::new(
+-- 
+2.56.1
+

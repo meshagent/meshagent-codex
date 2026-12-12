@@ -1,0 +1,131 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MeshAgent Codex Build <codex-build@meshagent.com>
+Date: Fri, 11 Dec 2026 17:47:45 -0800
+Subject: [PATCH] Repaint the MeshAgent project picker during navigation
+
+---
+ codex-rs/tui/src/onboarding/auth.rs           | 61 ++++++++++++++++++-
+ .../tui/src/onboarding/onboarding_screen.rs   | 15 +++++
+ 2 files changed, 75 insertions(+), 1 deletion(-)
+
+diff --git a/codex-rs/tui/src/onboarding/auth.rs b/codex-rs/tui/src/onboarding/auth.rs
+index 3210fe3..ce80cd8 100644
+--- a/codex-rs/tui/src/onboarding/auth.rs
++++ b/codex-rs/tui/src/onboarding/auth.rs
+@@ -882,8 +882,8 @@ impl AuthModeWidget {
+         let scroll_rows = selected_row
+             .saturating_add(1)
+             .saturating_sub(usize::from(area.height));
++        // The scroll offset counts projects, so each project must occupy one row.
+         Paragraph::new(lines)
+-            .wrap(Wrap { trim: false })
+             .scroll((u16::try_from(scroll_rows).unwrap_or(u16::MAX), 0))
+             .render(area, buf);
+     }
+@@ -1327,6 +1327,13 @@ impl AuthModeWidget {
+         self.request_frame.schedule_frame();
+     }
+ 
++    pub(super) fn meshagent_project_selection(&self) -> Option<usize> {
++        match &*self.sign_in_state.read().unwrap() {
++            SignInState::MeshAgentProjectChoice(state) => Some(state.selected),
++            _ => None,
++        }
++    }
++
+     fn handle_meshagent_project_key_event(&mut self, key_event: &KeyEvent) -> bool {
+         let mut guard = self.sign_in_state.write().unwrap();
+         let SignInState::MeshAgentProjectChoice(state) = &mut *guard else {
+@@ -2144,6 +2151,58 @@ mod tests {
+ "###);
+     }
+ 
++    #[tokio::test]
++    async fn meshagent_project_arrows_keep_selection_visible_with_long_rows() {
++        let (mut widget, _tmp) = widget_forced_chatgpt().await;
++        let projects = (0..8)
++            .map(|index| MeshAgentProject {
++                id: format!("project-{index}-with-a-long-identifier"),
++                name: format!("Project {index} — A project with a long display name"),
++                project_key: None,
++            })
++            .collect();
++        *widget.sign_in_state.write().unwrap() =
++            SignInState::MeshAgentProjectChoice(MeshAgentProjectChoiceState {
++                projects,
++                selected: 0,
++            });
++        let area = Rect::new(
++            /*x*/ 0, /*y*/ 0, /*width*/ 20, /*height*/ 4,
++        );
++        for (key, expected) in [
++            (KeyCode::Down, 1),
++            (KeyCode::Down, 2),
++            (KeyCode::Down, 3),
++            (KeyCode::Down, 4),
++            (KeyCode::Down, 5),
++            (KeyCode::Down, 6),
++            (KeyCode::Down, 7),
++            (KeyCode::Up, 6),
++            (KeyCode::Up, 5),
++        ] {
++            assert!(
++                widget.handle_meshagent_project_key_event(&KeyEvent::new(key, KeyModifiers::NONE))
++            );
++            assert_eq!(widget.meshagent_project_selection(), Some(expected));
++            let mut buffer = Buffer::empty(area);
++            let guard = widget.sign_in_state.read().unwrap();
++            let SignInState::MeshAgentProjectChoice(state) = &*guard else {
++                panic!("project picker disappeared during arrow navigation");
++            };
++            widget.render_meshagent_project_choice(area, &mut buffer, state);
++            let selected: Vec<_> = (area.top()..area.bottom())
++                .map(|row| {
++                    (area.left()..area.right())
++                        .map(|column| buffer[(column, row)].symbol())
++                        .collect::<String>()
++                })
++                .filter(|line| line.starts_with("  > "))
++                .collect();
++            assert_eq!(selected.len(), 1);
++            assert!(selected[0].starts_with(&format!("  > Project {expected} ")));
++        }
++    }
++
+     #[test]
+     fn mark_url_hyperlink_wraps_cyan_underlined_cells() {
+         let url = "https://example.com";
+diff --git a/codex-rs/tui/src/onboarding/onboarding_screen.rs b/codex-rs/tui/src/onboarding/onboarding_screen.rs
+index cb23b86..320c5e6 100644
+--- a/codex-rs/tui/src/onboarding/onboarding_screen.rs
++++ b/codex-rs/tui/src/onboarding/onboarding_screen.rs
+@@ -322,6 +322,13 @@ impl OnboardingScreen {
+         }
+     }
+ 
++    fn meshagent_project_selection(&self) -> Option<usize> {
++        match self.current_steps().last()? {
++            Step::Auth(widget) => widget.meshagent_project_selection(),
++            _ => None,
++        }
++    }
++
+     pub(super) fn auth_widget_mut(&mut self) -> Option<&mut AuthModeWidget> {
+         self.steps.iter_mut().find_map(|step| match step {
+             Step::Auth(widget) => Some(widget),
+@@ -803,7 +810,15 @@ async fn run_onboarding_screen_inner(
+                                 }
+                                 tui.frame_requester().schedule_frame();
+                             } else {
++                                let previous_project = onboarding_screen.meshagent_project_selection();
+                                 onboarding_screen.handle_key_event(key_event);
++                                if previous_project.is_some()
++                                    && previous_project != onboarding_screen.meshagent_project_selection()
++                                {
++                                    // Scrolling replaces rows with different-width labels. Repaint
++                                    // unchanged cells and blanks along with the new selection.
++                                    tui.terminal.invalidate_viewport();
++                                }
+                             }
+                             if trust_step_was_active && !onboarding_screen.is_trust_step_active() {
+                                 tui_events.dialog_status.clear();

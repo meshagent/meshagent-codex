@@ -1,0 +1,108 @@
+diff --git a/src/client/connect.rs b/src/client/connect.rs
+index 3b4da9a..6822d86 100644
+--- a/src/client/connect.rs
++++ b/src/client/connect.rs
+@@ -7,10 +7,11 @@ use rama_core::{
+ };
+ use rama_dns::{DnsOverwrite, DnsResolver, GlobalDnsResolver};
+ use rama_net::address::HostWithPort;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++use rama_net::socket::SocketOptions;
+ use rama_net::{
+     address::{Domain, Host, SocketAddress},
+     mode::{ConnectIpMode, DnsResolveIpMode},
+-    socket::SocketOptions,
+ };
+ use std::{
+     net::{IpAddr, SocketAddr},
+@@ -60,6 +61,7 @@ impl<T: TcpStreamConnector> TcpStreamConnector for Arc<T> {
+     }
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ impl TcpStreamConnector for Arc<SocketOptions> {
+     type Error = OpaqueError;
+ 
+@@ -75,20 +77,34 @@ impl TcpStreamConnector for SocketAddress {
+     type Error = OpaqueError;
+ 
+     async fn connect(&self, addr: SocketAddr) -> Result<TcpStream, Self::Error> {
+-        let bind_addr = *self;
+-        let opts = match bind_addr.ip_addr {
+-            IpAddr::V4(_ip) => SocketOptions {
+-                address: Some(bind_addr),
+-                ..SocketOptions::default_tcp()
+-            },
+-            IpAddr::V6(_ip) => SocketOptions {
+-                address: Some(bind_addr),
+-                ..SocketOptions::default_tcp_v6()
+-            },
+-        };
+-        tokio::task::spawn_blocking(move || tcp_connect_with_socket_opts(&opts, addr))
+-            .await
+-            .context("wait for blocking tcp bind using provided Socket Address")?
++        #[cfg(all(target_os = "wasi", target_env = "p1"))]
++        {
++            let options = tokio::net::flocker::ConnectOptions {
++                local_address: Some((*self).into()),
++                ..Default::default()
++            };
++            return tokio::net::flocker::connect(addr, options)
++                .await
++                .map(Into::into)
++                .context("connect from the provided local address");
++        }
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++        {
++            let bind_addr = *self;
++            let opts = match bind_addr.ip_addr {
++                IpAddr::V4(_ip) => SocketOptions {
++                    address: Some(bind_addr),
++                    ..SocketOptions::default_tcp()
++                },
++                IpAddr::V6(_ip) => SocketOptions {
++                    address: Some(bind_addr),
++                    ..SocketOptions::default_tcp_v6()
++                },
++            };
++            tokio::task::spawn_blocking(move || tcp_connect_with_socket_opts(&opts, addr))
++                .await
++                .context("wait for blocking tcp bind using provided Socket Address")?
++        }
+     }
+ }
+ 
+@@ -112,6 +128,7 @@ impl TcpStreamConnector for rama_net::socket::DeviceName {
+     }
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ fn tcp_connect_with_socket_opts(
+     opts: &SocketOptions,
+     addr: SocketAddr,
+diff --git a/src/server/listener.rs b/src/server/listener.rs
+index 84704a6..1790dd1 100644
+--- a/src/server/listener.rs
++++ b/src/server/listener.rs
+@@ -131,6 +131,13 @@ impl TcpListenerBuilder {
+             Interface::Address(addr) => self.bind_address(addr).await,
+             #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+             Interface::Device(name) => self.bind_device(name).await,
++            #[cfg(all(target_os = "wasi", target_env = "p1"))]
++            Interface::Socket(_) => Err(std::io::Error::new(
++                std::io::ErrorKind::Unsupported,
++                "custom raw TCP options are unavailable in the Flocker namespace",
++            )
++            .into()),
++            #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+             Interface::Socket(opts) => {
+                 let socket = opts
+                     .try_build_socket()
+@@ -205,6 +212,7 @@ impl TcpListener {
+     }
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ fn bind_socket_internal(socket: rama_net::socket::core::Socket) -> Result<TcpListener, BoxError> {
+     let listener = std::net::TcpListener::from(socket);
+     listener

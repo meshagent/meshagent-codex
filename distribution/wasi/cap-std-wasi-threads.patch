@@ -1,0 +1,70 @@
+diff --git a/src/fs/dir_entry.rs b/src/fs/dir_entry.rs
+index 60c9fb5..90d68ea 100644
+--- a/src/fs/dir_entry.rs
++++ b/src/fs/dir_entry.rs
+@@ -1,6 +1,9 @@
+ use crate::fs::{Dir, File, FileType, Metadata, OpenOptions};
+ #[cfg(not(windows))]
++#[cfg(not(target_os = "wasi"))]
+ use rustix::fs::DirEntryExt;
++#[cfg(target_os = "wasi")]
++use std::os::wasi::fs::DirEntryExt;
+ use std::ffi::OsString;
+ use std::{fmt, io};
+ 
+diff --git a/src/fs/file.rs b/src/fs/file.rs
+index 5774c35..20a6b90 100644
+--- a/src/fs/file.rs
++++ b/src/fs/file.rs
+@@ -553,20 +553,8 @@ impl crate::fs::FileExt for File {
+     }
+ 
+     #[inline]
+-    fn read_link<P: AsRef<Path>>(
+-        &self,
+-        path: P,
+-    ) -> std::result::Result<std::path::PathBuf, io::Error> {
+-        std::os::wasi::fs::FileExt::read_link(&self.std, path)
+-    }
+-
+-    #[inline]
+-    fn metadata_at<P: AsRef<Path>>(
+-        &self,
+-        lookup_flags: u32,
+-        path: P,
+-    ) -> std::result::Result<std::fs::Metadata, io::Error> {
+-        std::os::wasi::fs::FileExt::metadata_at(&self.std, lookup_flags, path)
++    fn read_link<P: AsRef<Path>>(&self, path: P) -> io::Result<std::path::PathBuf> {
++        cap_primitives::fs::read_link_contents(&self.std, path.as_ref())
+     }
+ 
+     #[inline]
+diff --git a/src/fs_utf8/file.rs b/src/fs_utf8/file.rs
+index bac22a8..e1dbe97 100644
+--- a/src/fs_utf8/file.rs
++++ b/src/fs_utf8/file.rs
+@@ -552,22 +552,8 @@ impl crate::fs::FileExt for File {
+     }
+ 
+     #[inline]
+-    fn read_link<P: AsRef<Path>>(
+-        &self,
+-        path: P,
+-    ) -> std::result::Result<std::path::PathBuf, io::Error> {
+-        let path = path.as_ref();
+-        self.cap_std.read_link(path)
+-    }
+-
+-    #[inline]
+-    fn metadata_at<P: AsRef<Path>>(
+-        &self,
+-        lookup_flags: u32,
+-        path: P,
+-    ) -> std::result::Result<std::fs::Metadata, io::Error> {
+-        let path = path.as_ref();
+-        self.cap_std.metadata_at(lookup_flags, path)
++    fn read_link<P: AsRef<Path>>(&self, path: P) -> io::Result<std::path::PathBuf> {
++        self.cap_std.read_link(path.as_ref())
+     }
+ 
+     #[inline]

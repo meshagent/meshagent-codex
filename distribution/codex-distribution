@@ -68,14 +68,14 @@ checkout_upstream() {
   [[ ! -e "$destination" ]] || die "checkout path already exists: $destination"
   mkdir -p "$(dirname -- "$destination")"
 
-  git init --quiet "$destination"
-  git -C "$destination" remote add origin "$repository"
+  git init --quiet "$destination" || die "initialize upstream checkout: $destination"
+  git -C "$destination" remote add origin "$repository" || die "configure upstream remote"
   git -C "$destination" fetch --quiet --depth=1 origin \
-    "refs/tags/$upstream_tag:refs/tags/$upstream_tag"
-  resolved="$(git -C "$destination" rev-parse "$upstream_tag^{commit}")"
+    "refs/tags/$upstream_tag:refs/tags/$upstream_tag" || die "fetch upstream tag: $upstream_tag"
+  resolved="$(git -C "$destination" rev-parse "$upstream_tag^{commit}")" || die "resolve upstream tag: $upstream_tag"
   [[ "$resolved" == "$upstream_commit" ]] || \
     die "tag $upstream_tag resolved to $resolved, expected $upstream_commit"
-  git -C "$destination" checkout --quiet --detach "$upstream_commit"
+  git -C "$destination" checkout --quiet --detach "$upstream_commit" || die "check out upstream commit: $upstream_commit"
 }
 
 materialize() {
@@ -101,10 +101,11 @@ materialize() {
 
   while IFS= read -r patch_name || [[ -n "$patch_name" ]]; do
     [[ -z "$patch_name" || "$patch_name" == \#* ]] && continue
-    git -C "$destination" am --quiet --3way "$overlay_dir/patches/$patch_name"
+    git -C "$destination" am --quiet --3way "$overlay_dir/patches/$patch_name" ||
+      die "failed to apply distribution patch: $patch_name"
   done < "$series_file"
 
-  expected_state > "$destination_state"
+  expected_state > "$destination_state" || die "record materialized checkout: $destination"
   printf '%s\n' "$destination"
 }
 
@@ -114,7 +115,7 @@ ensure_materialized() {
 
 run_in_source() {
   local source
-  source="$(ensure_materialized)"
+  source="$(ensure_materialized)" || exit 1
   (cd "$source/codex-rs" && "$@")
 }
 
@@ -124,9 +125,139 @@ staged_binary_path() {
   printf '%s\n' "$source/dist/$(basename -- "$source_binary")"
 }
 
+archive_doctests() (
+  local target_dir="$1" scratch="$2" destination="$3"
+  local -a compiler_flags doc_flags
+  local flag
+  IFS=$'\037' read -r -a compiler_flags <<< "$CARGO_ENCODED_RUSTFLAGS"
+  doc_flags=(
+    -Zunstable-options
+    --merge-doctests=no
+    --no-run
+    "--persist-doctests=$scratch/compiled-doctests"
+    "--test-args=-Z unstable-options --format json"
+  )
+  for flag in "${compiler_flags[@]}"; do
+    doc_flags+=("--doctest-build-arg=$flag")
+  done
+  CARGO_ENCODED_RUSTDOCFLAGS="$(IFS=$'\037'; printf '%s' "${doc_flags[*]}")" \
+    RUSTC_BOOTSTRAP=1 CARGO_TARGET_DIR="$target_dir" \
+    cargo test --doc --workspace --exclude codex-v8-poc --locked --target wasm32-wasip1-threads \
+      -Zbuild-std=std,panic_unwind,panic_abort -Zbuild-std-features=panic-unwind \
+      > "$scratch/rustdoc.jsonl" || { cat "$scratch/rustdoc.jsonl" >&2; return 1; }
+  python3 "$overlay_dir/wasi/package-doctests.py" "$PWD" \
+    "$scratch/compiled-doctests" "$scratch/rustdoc.jsonl" "$destination"
+)
+
+build_threaded_wasi() (
+  local source="$1" target_dir="$2"
+  shift 2
+  local stage
+  stage="$(mktemp -d "$temporary_root/meshagent-codex-wasi.XXXXXXXX")" || return
+  trap 'rm -rf -- "$stage"' EXIT
+
+  # Apply the dependency overrides in a disposable export of the locked source.
+  # The ordinary checkout and its dependency resolution are also used by native builds.
+  git -C "$source" archive HEAD | tar -xf - -C "$stage" || return
+  cd "$stage" || return
+  local -a preparation=()
+  if [[ "$1" == nextest ]]; then preparation+=(--test-archive); fi
+  python3 "$overlay_dir/wasi/prepare-dependencies.py" "$stage/codex-rs" \
+    "$overlay_dir/wasi" ${preparation[@]+"${preparation[@]}"} || return
+  git apply "$overlay_dir/wasi/Cargo.lock.patch" || return
+  git apply "$overlay_dir/wasi/guest-process-wasi.patch" || return
+  if [[ "$1" == nextest ]]; then
+    git apply "$overlay_dir/wasi/Cargo.test.lock.patch" || return
+    git apply "$overlay_dir/wasi/workspace-test-wasi.patch" || return
+    python3 "$overlay_dir/wasi/prepare_mxc_policy.py" "$stage/codex-rs" || return
+    git apply "$overlay_dir/wasi/mxc-policy-wasi.patch" || return
+  fi
+  cd codex-rs || return
+  mkdir -p vendor || return
+  cp -R "$overlay_dir/wasi/parking_lot_core" vendor/ || return
+  local -a patches=(
+    'parking_lot_core.path="vendor/parking_lot_core"'
+    'cap-fs-ext.path="vendor/cap-fs-ext"'
+    'cap-primitives.path="vendor/cap-primitives"'
+    'cap-std.path="vendor/cap-std"'
+    'file-id.path="vendor/file-id"'
+    'fs-set-times.path="vendor/fs-set-times"'
+    'io-extras.path="vendor/io-extras"'
+    'libsqlite3-sys.path="vendor/libsqlite3-sys"'
+    'opentelemetry-http.path="vendor/opentelemetry-http"'
+    'reqwest.path="vendor/reqwest"'
+    'hyper-util.path="vendor/hyper-util"'
+    'mio.path="vendor/mio"'
+    'process-wrap.path="vendor/process-wrap"'
+    'rama-dns.path="vendor/rama-dns"'
+    'rama-net.path="vendor/rama-net"'
+    'rama-tcp.path="vendor/rama-tcp"'
+    'rama-udp.path="vendor/rama-udp"'
+    'rustls-native-certs.path="vendor/rustls-native-certs"'
+    'tokio.path="vendor/tokio"'
+    'tokio-graceful.path="vendor/tokio-graceful"'
+    'tokio-util.path="vendor/tokio-util"'
+    'tonic.path="vendor/tonic"'
+    'which.path="vendor/which"'
+  )
+  local -a config=()
+  local wasi_bootstrap=cap_primitives,cap_std,cap_fs_ext,file_id
+  if [[ "$1" == nextest ]]; then
+    # Nextest's nested Cargo metadata must see the same dependency overrides.
+    printf '%s\n' '' '[patch.crates-io]' "${patches[@]}" \
+      'assert_cmd.path="vendor/assert_cmd"' 'tempfile.path="vendor/tempfile"' \
+      'quinn.path="vendor/quinn-0.11.9"' \
+      '"quinn-udp-0.5.16" = { package = "quinn-udp", path = "vendor/quinn-udp-0.5.16" }' \
+      '"quinn-udp-0.6.3" = { package = "quinn-udp", path = "vendor/quinn-udp-0.6.3" }' \
+      'rtc-mdns.path="vendor/rtc-mdns-0.20.3"' \
+      'webrtc.path="vendor/webrtc-0.20.3"' \
+      'wiremock.path="vendor/wiremock"' \
+      >> .cargo/config.toml || return
+    FLOCKER_CODEX_TEST_SOURCE="$(pwd -P)" || return
+    export FLOCKER_CODEX_TEST_SOURCE
+    # Match upstream's synthetic client key so the startup test exercises its
+    # loopback HTTP assertions instead of taking the no-key early return.
+    export CODEX_BUNDLED_STATSIG_CLIENT_KEY=client-launch-fixture
+    # Wasmtime loads each test executable for discovery and execution.
+    export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
+    export CARGO_PROFILE_TEST_DEBUG="${CARGO_PROFILE_TEST_DEBUG:-0}"
+    # Keep large upstream harnesses below the runtime Wasm function limit.
+    export CARGO_PROFILE_TEST_OPT_LEVEL="${CARGO_PROFILE_TEST_OPT_LEVEL:-s}"
+    export CARGO_PROFILE_TEST_LTO="${CARGO_PROFILE_TEST_LTO:-thin}"
+    export CARGO_PROFILE_TEST_CODEGEN_UNITS="${CARGO_PROFILE_TEST_CODEGEN_UNITS:-8}"
+    local test_start="$stage/flocker-test-start.o"
+    "${CC_wasm32_wasip1_threads:-clang}" --target=wasm32-wasip1-threads \
+      -Werror -O2 -c "$overlay_dir/wasi/test-start.c" -o "$test_start" || return
+    local flags=""
+    if [[ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]]; then
+      flags="$CARGO_ENCODED_RUSTFLAGS"
+    elif [[ -n "${RUSTFLAGS:-${CARGO_TARGET_WASM32_WASIP1_THREADS_RUSTFLAGS:-}}" ]]; then
+      local -a explicit_flags
+      read -r -a explicit_flags <<< "${RUSTFLAGS:-$CARGO_TARGET_WASM32_WASIP1_THREADS_RUSTFLAGS}"
+      flags="$(IFS=$'\037'; printf '%s' "${explicit_flags[*]}")"
+    fi
+    # Upstream assertions catch panics and join panicked tasks. Rebuild the
+    # WASI test sysroot for unwinding so it can exercise those assertions.
+    export CARGO_ENCODED_RUSTFLAGS="${flags:+$flags$'\037'}-Clink-arg=$test_start"$'\037'"-Cpanic=unwind"$'\037'"-Ctarget-feature=+exception-handling"
+    wasi_bootstrap=1
+    set -- "$@" -Zbuild-std=std,panic_unwind,panic_abort -Zbuild-std-features=panic-unwind
+  else
+    local patch
+    for patch in "${patches[@]}"; do
+      config+=(--config "patch.crates-io.$patch")
+    done
+  fi
+  # These crates use WASI-specific filesystem extension traits.
+  RUSTC_BOOTSTRAP="$wasi_bootstrap" CARGO_TARGET_DIR="$target_dir" \
+    cargo ${config[@]+"${config[@]}"} "$@" || return
+  if [[ "$1" == nextest ]]; then
+    archive_doctests "$target_dir" "$stage" "$FLOCKER_CODEX_ARCHIVE_DOCTESTS"
+  fi
+)
+
 build_distribution() {
   local source source_binary host_binary destination host_destination target_root
-  local cli_only=false
+  local cli_only=false wasi_target=false wasi_component=""
   local target="${CARGO_BUILD_TARGET:-}"
   local -a cargo_args=(build --locked --release -p codex-cli --bin codex)
   while [[ $# -gt 0 ]]; do
@@ -142,21 +273,48 @@ build_distribution() {
     esac
     shift
   done
+  case "$target" in
+    wasm32-wasip1-threads|wasm32-wasip2) wasi_target=true ;;
+  esac
+  if [[ "$target" == wasm32-wasip2 && "$cli_only" == false ]]; then
+    die "$target requires --cli-only because the Code Mode host uses the threaded WASI target"
+  fi
   if [[ "$cli_only" == false ]]; then
     cargo_args+=(-p codex-code-mode-host --bin codex-code-mode-host)
   fi
   if [[ -n "$target" ]]; then cargo_args+=(--target "$target"); fi
-  source="$(ensure_materialized)"
-  (cd "$source/codex-rs" && cargo "${cargo_args[@]}") || \
-    die "failed to build Codex distribution executables"
-
+  source="$(ensure_materialized)" || exit 1
   target_root="${CARGO_TARGET_DIR:-$source/codex-rs/target}"
   if [[ "$target_root" != /* ]]; then
     target_root="$source/codex-rs/$target_root"
   fi
+  (
+    cd "$source/codex-rs" || exit
+    if [[ "$wasi_target" == true && -n "${WASI_SDK_PATH:-}" ]]; then
+      local toolchain_target="${target//-/_}"
+      local cc="CC_$toolchain_target" cxx="CXX_$toolchain_target" ar="AR_$toolchain_target"
+      export "$cc=${!cc:-$WASI_SDK_PATH/bin/clang}"
+      export "$cxx=${!cxx:-$WASI_SDK_PATH/bin/clang++}"
+      export "$ar=${!ar:-$WASI_SDK_PATH/bin/llvm-ar}"
+    fi
+    if [[ "$target" == wasm32-wasip1-threads ]]; then
+      build_threaded_wasi "$source" "$target_root" "${cargo_args[@]}"
+    else
+      cargo "${cargo_args[@]}"
+    fi
+  ) || die "failed to build Codex distribution executables"
+
   if [[ -n "$target" ]]; then target_root="$target_root/$target"; fi
 
-  if [[ -f "$target_root/release/codex.exe" ]]; then
+  if [[ "$wasi_target" == true ]]; then
+    source_binary="$target_root/release/codex.wasm"
+    if [[ "$cli_only" == false ]]; then
+      host_binary="$target_root/release/codex-code-mode-host.wasm"
+      wasi_component="$target_root/release/codex-code-mode-cell.wasm"
+      bash "$overlay_dir/wasi/code-mode/build.sh" "$wasi_component" || \
+        die "failed to build the SpiderMonkey Code Mode component"
+    fi
+  elif [[ -f "$target_root/release/codex.exe" ]]; then
     source_binary="$target_root/release/codex.exe"
     host_binary="$target_root/release/codex-code-mode-host.exe"
   else
@@ -168,12 +326,64 @@ build_distribution() {
   cp "$source_binary" "$destination" || die "failed to stage Codex CLI"
   chmod 0755 "$destination"
   if [[ "$cli_only" == false ]]; then
-    host_destination="$(staged_binary_path "$source" "$host_binary")"
+    if [[ -n "$wasi_component" ]]; then
+      host_destination="$source/dist/codex-code-mode-host"
+      install -m 0755 "$wasi_component" "$source/dist/codex-code-mode-cell.wasm" || \
+        die "failed to stage the SpiderMonkey Code Mode component"
+    else
+      host_destination="$(staged_binary_path "$source" "$host_binary")"
+    fi
     cp "$host_binary" "$host_destination" || die "failed to stage Codex Code Mode host"
     chmod 0755 "$host_destination"
   fi
   printf '%s\n' "$destination"
 }
+
+archive_wasi_tests() (
+  [[ $# -eq 1 && ${1:-} == /* && ! -e "$1" && ! -L "$1" ]] || \
+    die "usage: archive-wasi-tests NEW_ABSOLUTE_DIRECTORY"
+  local destination="$1" source target_root stage
+  require_command cargo-nextest
+  source="$(ensure_materialized)" || return
+  target_root="${CARGO_TARGET_DIR:-$source/codex-rs/target}"
+  if [[ "$target_root" != /* ]]; then target_root="$source/codex-rs/$target_root"; fi
+  if [[ -n "${WASI_SDK_PATH:-}" ]]; then
+    export CC_wasm32_wasip1_threads="${CC_wasm32_wasip1_threads:-$WASI_SDK_PATH/bin/clang}"
+    export CXX_wasm32_wasip1_threads="${CXX_wasm32_wasip1_threads:-$WASI_SDK_PATH/bin/clang++}"
+    export AR_wasm32_wasip1_threads="${AR_wasm32_wasip1_threads:-$WASI_SDK_PATH/bin/llvm-ar}"
+  fi
+  stage="$(mktemp -d "$(dirname -- "$destination")/.codex-test-archive.XXXXXXXX")" || return
+  trap 'rm -rf -- "$stage"' EXIT
+  FLOCKER_CODEX_ARCHIVE_DOCTESTS="$stage/flocker-wasi-doctests" \
+    build_threaded_wasi "$source" "$target_root" nextest archive --locked --workspace \
+    --exclude codex-v8-poc --target wasm32-wasip1-threads --archive-file "$stage/tests.tar.zst" || return
+  bash "$overlay_dir/wasi/code-mode/build.sh" "$stage/codex-code-mode-cell.wasm" || return
+  python3 - "$stage/tests.tar.zst" "$stage/flocker-wasi-test-abi" <<'RECORD_TEST_ARCHIVE' || return
+import hashlib
+from pathlib import Path
+import sys
+
+archive, marker = map(Path, sys.argv[1:])
+with archive.open("rb") as file:
+    digest = hashlib.file_digest(file, "sha256").hexdigest()
+marker.write_text(f"working-directory-v1\nnextest-sha256 {digest}\n", encoding="ascii")
+RECORD_TEST_ARCHIVE
+  git -C "$source" archive --format=tar --add-file="$stage/flocker-wasi-test-abi" \
+    --output="$stage/workspace.tar" HEAD || return
+  COPYFILE_DISABLE=1 tar -rf "$stage/workspace.tar" -C "$stage" \
+    flocker-wasi-doctests codex-code-mode-cell.wasm || return
+  rm "$stage/flocker-wasi-test-abi" || return
+  python3 - "$stage" "$destination" <<'PUBLISH_TEST_ARCHIVES' || return
+import os
+import sys
+
+stage, destination = sys.argv[1:]
+if os.path.lexists(destination):
+    raise SystemExit(f"test archive output already exists: {destination}")
+os.rename(stage, destination)
+PUBLISH_TEST_ARCHIVES
+  printf '%s\n' "$destination"
+)
 
 meshagent_codex_home() {
   local requested_home="${1:-}"
@@ -207,7 +417,7 @@ install_managed_binary() {
 
 run_tests() (
   local source test_root test_user_home test_codex_home cargo_home rustup_home
-  source="$(ensure_materialized)"
+  source="$(ensure_materialized)" || exit 1
   require_command just
   require_command cargo-nextest
   cargo_home="${CARGO_HOME:-$HOME/.cargo}"
@@ -232,15 +442,15 @@ run_tests() (
     TERM=xterm-256color just test "$@")
 )
 
-test_patched_packages() {
-  run_tests \
-    -p codex-utils-home-dir -p codex-utils-cli -p codex-app-server-transport \
-    -p codex-app-server-daemon -p codex-login -p codex-model-provider-info \
-    -p codex-model-provider -p codex-models-manager -p codex-core -p codex-cli -p codex-tui \
-    -p codex-windows-sandbox -p codex-test-binary-support \
-    -p core_test_support -p app_test_support \
-    -p codex-code-mode-host -p codex-rmcp-client
-}
+patched_packages=(
+  -p codex-utils-home-dir -p codex-utils-cli -p codex-utils-pty -p codex-config -p codex-http-client
+  -p codex-app-server -p codex-app-server-client -p codex-app-server-transport
+  -p codex-app-server-daemon -p codex-login -p codex-model-provider-info
+  -p codex-model-provider -p codex-models-manager -p codex-core -p codex-cli -p codex-exec -p codex-tui
+  -p codex-mxc-sandbox -p codex-windows-sandbox -p codex-test-binary-support
+  -p core_test_support -p app_test_support
+  -p codex-code-mode-host -p codex-code-mode-runtime -p codex-install-context -p codex-rmcp-client
+)
 
 usage() {
   cat <<'EOF'
@@ -255,8 +465,13 @@ Commands:
   check               Cargo-check the crates changed by the patch series
   build [--cli-only] [--target <triple>]
                       Build and stage the CLI and Code Mode host (or only the CLI)
+                      wasm32-wasip1-threads builds Code Mode with SpiderMonkey.
+                      Only wasm32-wasip2 requires --cli-only.
+                      WASI_SDK_PATH selects the C toolchain
   install-managed [home]
                       Build and install both daemon-managed binaries
+  archive-wasi-tests NEW_ABSOLUTE_DIRECTORY
+                      Archive the full workspace for Nextest on threaded WASI
   test-patched        Test all crates changed by the patch series
   test [arguments]    Run upstream tests and forward arguments to nextest
   run [arguments]     Run the debug CLI
@@ -292,22 +507,20 @@ case "$command_name" in
     ;;
   format)
     require_command just
-    source="$(ensure_materialized)"
+    source="$(ensure_materialized)" || exit 1
     (cd "$source" && just fmt)
     ;;
   check-format)
     run_in_source cargo fmt --all -- --check
     ;;
   check)
-    run_in_source cargo check --locked \
-      -p codex-utils-home-dir -p codex-utils-cli -p codex-app-server-transport \
-      -p codex-app-server-daemon -p codex-login -p codex-model-provider-info \
-      -p codex-model-provider -p codex-models-manager -p codex-core -p codex-cli -p codex-tui \
-      -p codex-windows-sandbox -p codex-test-binary-support \
-      -p core_test_support -p app_test_support -p codex-rmcp-client
+    run_in_source cargo check --locked "${patched_packages[@]}"
     ;;
   build)
     build_distribution "$@"
+    ;;
+  archive-wasi-tests)
+    archive_wasi_tests "$@"
     ;;
   install-managed)
     binary="$(build_distribution)"
@@ -319,7 +532,7 @@ case "$command_name" in
     install_managed_binary "$host_binary" "${1:-}"
     ;;
   test-patched)
-    test_patched_packages
+    run_tests "${patched_packages[@]}"
     ;;
   test)
     run_tests "$@"
@@ -329,13 +542,8 @@ case "$command_name" in
     ;;
   verify)
     run_in_source cargo fmt --all -- --check
-    run_in_source cargo check --locked \
-      -p codex-utils-home-dir -p codex-utils-cli -p codex-app-server-transport \
-      -p codex-app-server-daemon -p codex-login -p codex-model-provider-info \
-      -p codex-model-provider -p codex-models-manager -p codex-core -p codex-cli -p codex-tui \
-      -p codex-windows-sandbox -p codex-test-binary-support \
-      -p core_test_support -p app_test_support -p codex-rmcp-client
-    test_patched_packages
+    run_in_source cargo check --locked "${patched_packages[@]}"
+    run_tests "${patched_packages[@]}"
     binary="$(build_distribution)"
     "$binary" --version | grep -Fx "codex-cli $distribution_version" >/dev/null
     "$binary" --help | grep -F "MeshAgent Codex is maintained by MeshAgent" >/dev/null

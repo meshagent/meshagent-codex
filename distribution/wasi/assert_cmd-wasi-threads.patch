@@ -1,0 +1,401 @@
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -131,7 +131,11 @@
+ [dependencies.predicates-tree]
+ version = "1.0.1"
+ 
+-[dependencies.wait-timeout]
++[target.'cfg(all(target_os = "wasi", target_env = "p1"))'.dependencies.tokio]
++version = "1.52.3"
++features = ["io-util", "macros", "process", "rt", "time"]
++
++[target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies.wait-timeout]
+ version = "0.2.0"
+ 
+ [dev-dependencies.automod]
+diff --git a/src/assert.rs b/src/assert.rs
+--- a/src/assert.rs
++++ b/src/assert.rs
+@@ -3,7 +3,10 @@
+ use std::borrow::Cow;
+ use std::error::Error;
+ use std::fmt;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use std::process;
++
++use crate::ProcessOutput;
+ use std::str;
+ 
+ #[cfg(feature = "color")]
+@@ -51,12 +54,26 @@
+     fn assert(self) -> Assert;
+ }
+ 
+-impl OutputAssertExt for process::Output {
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++impl OutputAssertExt for std::process::Output {
++    fn assert(self) -> Assert {
++        Assert::new(ProcessOutput {
++            status: tokio::process::ExitStatus::from_code(
++                self.status.code().expect("a WASI child must report an exit code"),
++            ),
++            stdout: self.stdout,
++            stderr: self.stderr,
++        })
++    }
++}
++
++impl OutputAssertExt for ProcessOutput {
+     fn assert(self) -> Assert {
+         Assert::new(self)
+     }
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ impl OutputAssertExt for &mut process::Command {
+     fn assert(self) -> Assert {
+         let output = match self.output() {
+@@ -88,7 +105,7 @@
+ ///
+ /// [`Output`]: std::process::Output
+ pub struct Assert {
+-    output: process::Output,
++    output: ProcessOutput,
+     context: Vec<(&'static str, Box<dyn fmt::Display + Send + Sync>)>,
+ }
+ 
+@@ -97,7 +114,7 @@
+     ///
+     /// [`Output`]: std::process::Output
+     #[must_use]
+-    pub fn new(output: process::Output) -> Self {
++    pub fn new(output: ProcessOutput) -> Self {
+         Self {
+             output,
+             context: vec![],
+@@ -138,7 +155,7 @@
+     /// Access the contained [`Output`].
+     ///
+     /// [`Output`]: std::process::Output
+-    pub fn get_output(&self) -> &process::Output {
++    pub fn get_output(&self) -> &ProcessOutput {
+         &self.output
+     }
+ 
+diff --git a/src/cmd.rs b/src/cmd.rs
+--- a/src/cmd.rs
++++ b/src/cmd.rs
+@@ -2,11 +2,13 @@
+ 
+ use std::ffi;
+ use std::io;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use std::io::{Read, Write};
+ use std::ops::Deref;
+ use std::path;
+ use std::process;
+ 
++use crate::ProcessOutput;
+ use crate::assert::Assert;
+ use crate::assert::OutputAssertExt;
+ use crate::output::DebugBuffer;
+@@ -21,6 +23,8 @@
+     cmd: process::Command,
+     stdin: Option<bstr::BString>,
+     timeout: Option<std::time::Duration>,
++    #[cfg(all(target_os = "wasi", target_env = "p1"))]
++    clear_environment: bool,
+ }
+ 
+ impl Command {
+@@ -30,6 +34,8 @@
+             cmd,
+             stdin: None,
+             timeout: None,
++            #[cfg(all(target_os = "wasi", target_env = "p1"))]
++            clear_environment: false,
+         }
+     }
+ 
+@@ -151,7 +157,7 @@
+     ///     .unwrap();
+     /// ```
+     ///
+-    pub fn unwrap(&mut self) -> process::Output {
++    pub fn unwrap(&mut self) -> ProcessOutput {
+         OutputOkExt::unwrap(self)
+     }
+ 
+@@ -383,6 +389,10 @@
+     /// ```
+     pub fn env_clear(&mut self) -> &mut Self {
+         self.cmd.env_clear();
++        #[cfg(all(target_os = "wasi", target_env = "p1"))]
++        {
++            self.clear_environment = true;
++        }
+         self
+     }
+ 
+@@ -437,7 +447,18 @@
+     ///
+     /// assert!(output.status.success());
+     /// ```
+-    pub fn output(&mut self) -> io::Result<process::Output> {
++    #[cfg(all(target_os = "wasi", target_env = "p1"))]
++    pub fn output(&mut self) -> io::Result<ProcessOutput> {
++        crate::flocker::output(
++            &self.cmd,
++            self.stdin.as_deref().cloned(),
++            self.timeout,
++            self.clear_environment,
++        )
++    }
++
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++    pub fn output(&mut self) -> io::Result<ProcessOutput> {
+         let spawn = self.spawn()?;
+         Self::wait_with_input_output(spawn, self.stdin.as_deref().cloned(), self.timeout)
+     }
+@@ -447,11 +468,12 @@
+     ///
+     /// This was lifted from `std::process::Child::wait_with_output` and modified
+     /// to also write to stdin.
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+     fn wait_with_input_output(
+         mut child: process::Child,
+         input: Option<Vec<u8>>,
+         timeout: Option<std::time::Duration>,
+-    ) -> io::Result<process::Output> {
++    ) -> io::Result<ProcessOutput> {
+         #![allow(clippy::unwrap_used)] // changes behavior in some tests
+ 
+         fn read<R>(mut input: R) -> std::thread::JoinHandle<io::Result<Vec<u8>>>
+@@ -493,13 +515,14 @@
+             .and_then(|t| t.join().unwrap().ok())
+             .unwrap_or_default();
+ 
+-        Ok(process::Output {
++        Ok(ProcessOutput {
+             status,
+             stdout,
+             stderr,
+         })
+     }
+ 
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+     fn spawn(&mut self) -> io::Result<process::Child> {
+         // stdout/stderr should only be piped for `output` according to `process::Command::new`.
+         self.cmd.stdin(process::Stdio::piped());
+diff --git a/src/output.rs b/src/output.rs
+--- a/src/output.rs
++++ b/src/output.rs
+@@ -3,7 +3,10 @@
+ use bstr::ByteSlice;
+ use std::error::Error;
+ use std::fmt;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ use std::process;
++
++use crate::ProcessOutput;
+ 
+ /// Converts a type to an [`OutputResult`].
+ ///
+@@ -59,7 +62,7 @@
+     /// ```
+     ///
+     /// [`Output`]: std::process::Output
+-    fn unwrap(self) -> process::Output {
++    fn unwrap(self) -> ProcessOutput {
+         match self.ok() {
+             Ok(output) => output,
+             Err(err) => panic!("{}", err),
+@@ -92,7 +95,7 @@
+     }
+ }
+ 
+-impl OutputOkExt for process::Output {
++impl OutputOkExt for ProcessOutput {
+     fn ok(self) -> OutputResult {
+         if self.status.success() {
+             Ok(self)
+@@ -103,6 +106,7 @@
+     }
+ }
+ 
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ impl OutputOkExt for &mut process::Command {
+     fn ok(self) -> OutputResult {
+         let output = self.output().map_err(OutputError::with_cause)?;
+@@ -145,7 +149,7 @@
+ ///
+ /// [`Output`]: std::process::Output
+ /// [`Result`]: std::result::Result
+-pub type OutputResult = Result<process::Output, OutputError>;
++pub type OutputResult = Result<ProcessOutput, OutputError>;
+ 
+ /// [`Command`] error.
+ ///
+@@ -176,7 +180,7 @@
+     ///
+     /// [`Output`]: std::process::Output
+     /// [`Error`]: std::error::Error
+-    pub fn new(output: process::Output) -> Self {
++    pub fn new(output: ProcessOutput) -> Self {
+         Self {
+             cmd: None,
+             stdin: None,
+@@ -229,7 +233,7 @@
+     /// ```
+     ///
+     /// [`Output`]: std::process::Output
+-    pub fn as_output(&self) -> Option<&process::Output> {
++    pub fn as_output(&self) -> Option<&ProcessOutput> {
+         match self.cause {
+             OutputCause::Expected(ref e) => Some(&e.output),
+             OutputCause::Unexpected(_) => None,
+@@ -274,7 +278,7 @@
+ 
+ #[derive(Debug)]
+ struct Output {
+-    output: process::Output,
++    output: ProcessOutput,
+ }
+ 
+ impl fmt::Display for Output {
+@@ -283,7 +287,7 @@
+     }
+ }
+ 
+-pub(crate) fn output_fmt(output: &process::Output, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++pub(crate) fn output_fmt(output: &ProcessOutput, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+     let palette = crate::Palette::color();
+     if let Some(code) = output.status.code() {
+         writeln!(f, "{:#}={:#}", palette.key("code"), palette.value(code))?;
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -126,3 +126,11 @@
+ #[doc = include_str!("../README.md")]
+ #[cfg(doctest)]
+ pub struct ReadmeDoctests;
++
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++mod flocker;
++
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++pub use std::process::Output as ProcessOutput;
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++pub use tokio::process::Output as ProcessOutput;
+diff --git a/src/flocker.rs b/src/flocker.rs
+new file mode 100644
+--- /dev/null
++++ b/src/flocker.rs
+@@ -0,0 +1,106 @@
++//! Flocker child processes for the synchronous assert_cmd test API.
++
++use std::io;
++use std::path::Path;
++use std::process;
++use std::time::Duration;
++
++use tokio::io::{AsyncReadExt, AsyncWriteExt};
++use tokio::process::{Command, Output, Stdio};
++
++pub(crate) fn output(
++    source: &process::Command,
++    input: Option<Vec<u8>>,
++    timeout: Option<Duration>,
++    clear_environment: bool,
++) -> io::Result<Output> {
++    let mut command = Command::new(source.get_program());
++    command.args(source.get_args());
++    if clear_environment {
++        command.env_clear();
++    }
++    for (key, value) in source.get_envs() {
++        if let Some(value) = value {
++            command.env(key, value);
++        } else {
++            command.env_remove(key);
++        }
++    }
++    if Path::new(source.get_program()).starts_with("/test-target") {
++        // Archived binaries all link the test startup object. Keep the root
++        // preopen for their runtime and let the startup object set libc's cwd.
++        let mut directory = std::env::current_dir()?;
++        if let Some(child_directory) = source.get_current_dir() {
++            directory.push(child_directory);
++        }
++        command.current_dir("/");
++        command.env("FLOCKER_CODEX_TEST_CWD", directory);
++    } else if let Some(directory) = source.get_current_dir() {
++        command.current_dir(directory);
++    }
++    let run = move || {
++        tokio::runtime::Builder::new_current_thread()
++            .enable_all()
++            .build()?
++            .block_on(capture(command, input, timeout))
++    };
++    // A synchronous assertion can be called from an async integration test.
++    // Tokio does not permit entering another runtime on that same thread.
++    if tokio::runtime::Handle::try_current().is_ok() {
++        return std::thread::Builder::new()
++            .name("assert-cmd-flocker".into())
++            .spawn(run)?
++            .join()
++            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
++    }
++    run()
++}
++
++async fn capture(
++    mut command: Command,
++    input: Option<Vec<u8>>,
++    timeout: Option<Duration>,
++) -> io::Result<Output> {
++    let mut child = command
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .stderr(Stdio::piped())
++        .kill_on_drop(true)
++        .spawn()?;
++    let mut stdin = child.stdin.take().expect("configured stdin pipe");
++    let mut stdout = child.stdout.take().expect("configured stdout pipe");
++    let mut stderr = child.stderr.take().expect("configured stderr pipe");
++
++    let mut output = Vec::new();
++    let mut errors = Vec::new();
++    let lifecycle = async {
++        if let Some(timeout) = timeout {
++            match tokio::time::timeout(timeout, child.wait()).await {
++                Ok(status) => return status,
++                Err(_) => child.start_kill()?,
++            }
++        }
++        child.wait().await
++    };
++    let feed = async move {
++        if let Some(input) = input {
++            match stdin.write_all(&input).await {
++                Err(error) if error.kind() != io::ErrorKind::BrokenPipe => return Err(error),
++                _ => {}
++            }
++        }
++        drop(stdin);
++        Ok(())
++    };
++    let (status, _, _, _) = tokio::try_join!(
++        lifecycle,
++        feed,
++        stdout.read_to_end(&mut output),
++        stderr.read_to_end(&mut errors),
++    )?;
++    Ok(Output {
++        status,
++        stdout: output,
++        stderr: errors,
++    })
++}

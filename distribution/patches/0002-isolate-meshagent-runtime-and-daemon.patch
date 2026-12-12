@@ -4,24 +4,39 @@ Date: Mon, 5 Oct 2026 10:32:11 -0700
 Subject: [PATCH] Isolate MeshAgent runtime and daemon
 
 ---
- codex-rs/Cargo.lock                           |   1 +
- codex-rs/app-server-daemon/README.md          | 162 ++++--------------
+ codex-rs/app-server-client/src/remote_addr.rs |   3 +-
+ .../src/remote_addr_tests.rs                  |   2 +-
+ codex-rs/app-server-daemon/README.md          | 160 ++++--------------
  .../src/backend/pid_tests.rs                  |   2 +-
- codex-rs/app-server-daemon/src/lib.rs         |  68 ++------
+ .../src/background_command.rs                 |   4 +-
+ codex-rs/app-server-daemon/src/lib.rs         |  74 ++------
  .../app-server-daemon/src/managed_install.rs  |   9 +-
  .../src/managed_install_path_tests.rs         |   4 +-
- .../src/meshagent_update_tests.rs             |  95 ++++++++++
- .../app-server-daemon/src/prepare_install.rs  |  21 +--
- .../src/prepare_install_tests.rs              |   8 +-
+ .../src/meshagent_update_tests.rs             |  95 +++++++++++
+ .../app-server-daemon/src/prepare_install.rs  |  19 +--
+ .../src/prepare_install_tests.rs              |  12 +-
  .../app-server-daemon/src/settings_tests.rs   |   2 +-
  codex-rs/app-server-daemon/src/update_loop.rs |  10 ++
- .../src/update_loop_tests.rs                  |  10 +-
+ .../src/update_loop_tests.rs                  |  23 ++-
  .../app-server-transport/src/transport/mod.rs |   8 +-
  .../src/transport/unix_socket_tests.rs        |  16 +-
+ .../feedback_doctor_report.rs                 |   7 +-
+ .../app-server/tests/common/json_logging.rs   |   2 +-
+ .../common/local_websocket_exec_server.rs     |   2 +-
  .../tests/common/test_app_server.rs           |   2 +-
+ .../app-server/tests/suite/strict_config.rs   |   6 +-
+ .../suite/v2/account_enterprise_tests.rs      |   4 +-
+ .../tests/suite/v2/config_server_tests.rs     |   2 +-
+ .../v2/connection_handling_stdio_tests.rs     |   2 +-
+ .../suite/v2/connection_handling_websocket.rs |   4 +-
+ .../tests/suite/v2/daemon_update_recovery.rs  |   2 +-
+ .../app-server/tests/suite/v2/executor_mcp.rs |   8 +-
+ .../tests/suite/v2/gcp_setup_tests.rs         |   2 +-
+ .../tests/suite/v2/remote_control.rs          |   2 +-
+ .../suite/v2/selected_capability_stack.rs     |   2 +-
  codex-rs/cli/src/bin/logs_client.rs           |   4 +-
  codex-rs/cli/src/cloud_config.rs              |   2 +-
- codex-rs/cli/src/daemon_update_tests.rs       |  30 ++--
+ codex-rs/cli/src/daemon_update_tests.rs       |  60 ++-----
  codex-rs/cli/src/doctor.rs                    |  13 +-
  codex-rs/cli/src/doctor/background.rs         |   2 +-
  codex-rs/cli/src/doctor/disk.rs               |   7 +-
@@ -29,16 +44,19 @@ Subject: [PATCH] Isolate MeshAgent runtime and daemon
  codex-rs/cli/src/doctor/output/detail.rs      |  11 +-
  codex-rs/cli/src/lib.rs                       |   6 +-
  codex-rs/cli/src/main.rs                      |  12 +-
- codex-rs/cli/src/mcp_cmd.rs                   |   4 +-
- codex-rs/cli/src/plugin_cmd.rs                |   2 +-
- codex-rs/cli/tests/app_server.rs              |   2 +-
- codex-rs/cli/tests/cloud_auth.rs              |   2 +-
- codex-rs/cli/tests/cloud_config.rs            |   2 +-
+ codex-rs/cli/src/mcp_cmd.rs                   |   2 +-
+ codex-rs/cli/src/mcp_cmd_tests.rs             |   2 +-
+ codex-rs/cli/tests/app_server.rs              |   4 +-
+ .../cli/tests/app_server_daemon_windows.rs    | 120 ++++---------
+ codex-rs/cli/tests/app_server_proxy.rs        |   2 +-
+ codex-rs/cli/tests/cloud_config.rs            |   4 +-
+ codex-rs/cli/tests/common/remote_exec.rs      |   2 +-
  codex-rs/cli/tests/debug_clear_memories.rs    |   2 +-
  codex-rs/cli/tests/debug_models.rs            |   2 +-
  codex-rs/cli/tests/delete.rs                  |   2 +-
- .../cli/tests/doctor_enterprise_network.rs    |   6 +-
- codex-rs/cli/tests/exec_server.rs             |   8 +-
+ .../cli/tests/doctor_enterprise_network.rs    |   8 +-
+ codex-rs/cli/tests/exec_server.rs             |  18 +-
+ .../tests/exec_server/auth_refresh_tests.rs   |   4 +-
  codex-rs/cli/tests/execpolicy.rs              |   4 +-
  codex-rs/cli/tests/features.rs                |   2 +-
  codex-rs/cli/tests/login.rs                   |   2 +-
@@ -47,42 +65,76 @@ Subject: [PATCH] Isolate MeshAgent runtime and daemon
  codex-rs/cli/tests/marketplace_upgrade.rs     |   2 +-
  codex-rs/cli/tests/mcp_add_remove.rs          |   2 +-
  codex-rs/cli/tests/mcp_list.rs                |   2 +-
- codex-rs/cli/tests/plugin_cli.rs              |   4 +-
- codex-rs/cli/tests/queue.rs                   |   6 +-
+ codex-rs/cli/tests/migrate_nfs_db.rs          |  10 +-
+ codex-rs/cli/tests/plugin_cli.rs              |   6 +-
+ codex-rs/cli/tests/queue.rs                   |  16 +-
+ codex-rs/cli/tests/remote_exec.rs             |   2 +-
+ codex-rs/cli/tests/rollout_trace.rs           |   2 +-
  codex-rs/cli/tests/sandbox_cloud_config.rs    |   2 +-
  codex-rs/cli/tests/sandbox_network_proxy.rs   |   4 +-
+ codex-rs/cli/tests/sandbox_uninstall.rs       |   4 +-
+ codex-rs/cli/tests/shared_sandbox_launcher.rs |   4 +-
+ codex-rs/cli/tests/statsig_startup.rs         |   2 +-
  codex-rs/cli/tests/update.rs                  |   7 +-
- .../tests/suite/mcp_oauth_refresh_tests.rs    |   2 +-
+ codex-rs/config/src/codex_home_symlink.rs     |   2 +-
+ codex-rs/core/tests/common/exec_server.rs     |   2 +-
+ codex-rs/core/tests/suite/hooks_executor.rs   |   2 +-
+ .../tests/suite/mcp_oauth_refresh_tests.rs    |   4 +-
+ .../core/tests/suite/mcp_sandbox_tests.rs     |   2 +-
+ .../suite/mcp_storage_telemetry_tests.rs      |   2 +-
+ .../suite/scenarios_multi_environment_mcp.rs  |   2 +-
+ codex-rs/core/tests/windows_sandbox.rs        |   6 +-
+ .../repository_skills_tests.rs                |   2 +-
+ codex-rs/exec/src/cli.rs                      |   2 +-
+ codex-rs/mxc-sandbox/src/lib.rs               |   8 +-
+ .../telemetry_tests.rs                        |   2 +-
  codex-rs/test-binary-support/lib.rs           |   8 +-
  codex-rs/tui/src/app/daemon_menu.rs           |   2 +-
  codex-rs/tui/src/app/daemon_menu_tests.rs     |  26 +++
- ...n_menu__tests__enterprise_daemon_menu.snap |  13 ++
- codex-rs/tui/src/lib.rs                       |   5 +-
+ ..._menu__tests__daemon_updates_disabled.snap |   1 +
+ ...n_menu__tests__enterprise_daemon_menu.snap |  14 ++
  codex-rs/tui/src/render/highlight.rs          |  14 +-
- codex-rs/tui/src/startup_draft_tests.rs       |   5 +-
+ codex-rs/tui/src/startup_draft_tests.rs       |   2 +-
  codex-rs/tui/src/startup_preflight_tests.rs   |  14 +-
- codex-rs/tui/tests/suite/focus_palette.rs     |   4 +-
+ codex-rs/tui/tests/suite/focus_palette.rs     |   2 +-
  codex-rs/tui/tests/suite/resize_reflow.rs     |  20 ++-
+ codex-rs/tui/tests/suite/unix_daemon.rs       |   2 +-
+ codex-rs/utils/cli/src/shared_options.rs      |   2 +-
  codex-rs/utils/home-dir/src/lib.rs            |  48 +++---
  .../src/setup_provisioning.rs                 |   2 +-
- 61 files changed, 402 insertions(+), 349 deletions(-)
+ 98 files changed, 509 insertions(+), 550 deletions(-)
  create mode 100644 codex-rs/app-server-daemon/src/meshagent_update_tests.rs
  create mode 100644 codex-rs/tui/src/app/snapshots/codex_tui__app__daemon_menu__tests__enterprise_daemon_menu.snap
 
-diff --git a/codex-rs/Cargo.lock b/codex-rs/Cargo.lock
-index cfbe42d..76931d1 100644
---- a/codex-rs/Cargo.lock
-+++ b/codex-rs/Cargo.lock
-@@ -5600,6 +5600,7 @@ dependencies = [
-  "tempfile",
-  "tokio",
-  "tokio-tungstenite",
-+ "toml 0.9.11+spec-1.1.0",
-  "tracing",
-  "tracing-opentelemetry",
-  "tracing-subscriber",
+diff --git a/codex-rs/app-server-client/src/remote_addr.rs b/codex-rs/app-server-client/src/remote_addr.rs
+index 31c96713..5a36efb4 100644
+--- a/codex-rs/app-server-client/src/remote_addr.rs
++++ b/codex-rs/app-server-client/src/remote_addr.rs
+@@ -39,7 +39,8 @@ fn remote_addr_has_explicit_port(addr: &str, parsed: &Url) -> bool {
+ pub fn resolve_remote_addr(addr: &str) -> color_eyre::Result<RemoteAppServerEndpoint> {
+     if let Some(socket_path) = addr.strip_prefix("unix://") {
+         let socket_path = if socket_path.is_empty() {
+-            let codex_home = find_codex_home().wrap_err("failed to resolve CODEX_HOME")?;
++            let codex_home =
++                find_codex_home().wrap_err("failed to resolve MESHAGENT_CODEX_HOME")?;
+             crate::app_server_control_socket_path(&codex_home).map_err(color_eyre::Report::new)?
+         } else {
+             AbsolutePathBuf::relative_to_current_dir(socket_path)
+diff --git a/codex-rs/app-server-client/src/remote_addr_tests.rs b/codex-rs/app-server-client/src/remote_addr_tests.rs
+index a0d93598..04179c57 100644
+--- a/codex-rs/app-server-client/src/remote_addr_tests.rs
++++ b/codex-rs/app-server-client/src/remote_addr_tests.rs
+@@ -28,7 +28,7 @@ fn resolve_remote_addr_accepts_secure_websocket_url() {
+ 
+ #[test]
+ fn resolve_remote_addr_accepts_default_socket() -> color_eyre::Result<()> {
+-    let codex_home = find_codex_home().wrap_err("failed to resolve CODEX_HOME")?;
++    let codex_home = find_codex_home().wrap_err("failed to resolve MESHAGENT_CODEX_HOME")?;
+     assert_eq!(
+         resolve_remote_addr("unix://")?,
+         RemoteAppServerEndpoint::UnixSocket {
 diff --git a/codex-rs/app-server-daemon/README.md b/codex-rs/app-server-daemon/README.md
-index 74721c8..38f673b 100644
+index 940d30c8..cfae40d9 100644
 --- a/codex-rs/app-server-daemon/README.md
 +++ b/codex-rs/app-server-daemon/README.md
 @@ -10,29 +10,15 @@ machines that should expose app-server with `remote_control` enabled.
@@ -118,7 +170,7 @@ index 74721c8..38f673b 100644
  codex app-server daemon enable-remote-control
  codex app-server daemon disable-remote-control
  codex app-server daemon stop
-@@ -45,116 +31,42 @@ should parse that JSON rather than relying on human-readable text. Lifecycle
+@@ -45,125 +31,42 @@ should parse that JSON rather than relying on human-readable text. Lifecycle
  responses report the resolved backend, socket path, local CLI version, and
  running app-server version when applicable.
  
@@ -126,14 +178,23 @@ index 74721c8..38f673b 100644
 -default. Edit `CODEX_HOME/app-server-daemon/settings.json` to change this:
 -
 -```json
--{"remoteControlEnabled": false,
-- "shutdownGraceSeconds": 60,
-- "updater": {"autoUpdateEnabled": false, "updateIntervalMinutes": 120}}
+-{
+-  "remoteControlEnabled": false,
+-  "shutdownGraceSeconds": 60,
+-  "updater": { "autoUpdateEnabled": false, "updateIntervalMinutes": 120 }
+-}
 -```
 -
 -Positive minute intervals have no configured cap. `daemon restart` applies the
 -enabled state; the next updater wait reads a new interval. The preference does
--not affect an explicit `codex update` command or `daemon update`.
+-not affect an explicit `codex update` command or `daemon update`. Administrators
+-can prohibit both automatic and explicit daemon updates through managed
+-`requirements.toml` (or local MDM policy; cloud-delivered requirements cannot set this flag):
+-
+-```toml
+-[features]
+-daemon_updates = false
+-```
 -
 -`daemon update` selects the latest stable release, even with automatic updates
 -disabled. It also returns pinned or local managed packages to production update
@@ -189,13 +250,6 @@ index 74721c8..38f673b 100644
 -New daemons use `CODEX_HOME/packages/app-server-daemon/current/bin/codex`
 -(`codex.exe` on Windows). The package contains the executable and its helpers.
 -Daemon-only installer updates leave the user's CLI command and shell setup alone.
--
--Previously launched legacy daemons retain `CODEX_HOME/packages/standalone/current`,
--including its flat binary layout when present. Starts and scheduled updates keep
--using that location. An explicit production update prepares and validates a
--compatible dedicated package before stopping the legacy updater and daemon,
--selecting the new package, and restarting only a previously running daemon.
--The old CLI package files and selection remain unchanged.
 +The daemon always launches
 +`MESHAGENT_CODEX_HOME/packages/standalone/current/codex`. The MeshAgent
 +distribution does not run OpenAI's standalone installer or updater, including
@@ -203,16 +257,23 @@ index 74721c8..38f673b 100644
 +new managed binary through MeshAgent distribution tooling, then run `restart`
 +to move a running app-server to that version.
  
--| Situation | What starts | Does this daemon fetch new binaries? | Does a running app-server eventually move to a newer binary on its own? |
--| --- | --- | --- | --- |
--| Latest-channel installer has run; `start` or `bootstrap` is used with automatic updates enabled | Managed binary and detached updater when supported | When supported, the platform's installer runs on the configured cadence. | When supported, the running server restarts with the new binary before the updater replaces itself. |
--| Installer selected an explicit release; `bootstrap` is used | Managed binary only | No; the selected release stays pinned. | No; an explicit restart uses the selected binary. |
--| Another tool updates the managed binary | A fresh start or explicit restart uses it; a running server is reused. | Yes, when a latest-channel updater is running, on the configured cadence. | An updater that was running through the change compares binary contents on its next successful installer pass and refreshes the server first. |
+-Previously launched legacy daemons retain `CODEX_HOME/packages/standalone/current`,
+-including its flat binary layout when present. Starts and scheduled updates keep
+-using that location. An explicit production update prepares and validates a
+-compatible dedicated package before stopping the legacy updater and daemon,
+-selecting the new package, and restarting only a previously running daemon.
+-The old CLI package files and selection remain unchanged.
 +### Standalone installs
  
--### Managed packages
+-| Situation                                                                                       | What starts                                                            | Does this daemon fetch new binaries?                                      | Does a running app-server eventually move to a newer binary on its own?                                                                       |
+-| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+-| Latest-channel installer has run; `start` or `bootstrap` is used with automatic updates enabled | Managed binary and detached updater when supported                     | When supported, the platform's installer runs on the configured cadence.  | When supported, the running server restarts with the new binary before the updater replaces itself.                                           |
+-| Installer selected an explicit release; `bootstrap` is used                                     | Managed binary only                                                    | No; the selected release stays pinned.                                    | No; an explicit restart uses the selected binary.                                                                                             |
+-| Another tool updates the managed binary                                                         | A fresh start or explicit restart uses it; a running server is reused. | Yes, when a latest-channel updater is running, on the configured cadence. | An updater that was running through the change compares binary contents on its next successful installer pass and refreshes the server first. |
 +For installs created by the MeshAgent distribution tooling:
  
+-### Managed packages
+-
 -For dedicated and retained legacy daemon installations:
 -
 -- lifecycle commands use the selected daemon package, regardless of the invoking
@@ -255,21 +316,9 @@ index 74721c8..38f673b 100644
  
  ## Lifecycle semantics
  
-@@ -167,26 +79,24 @@ JSON-RPC initialize handshake on the Unix control socket.
- for future starts. If a managed app-server is already running, they restart it
- so the new setting takes effect immediately.
- 
--Top-level `codex remote-control start` enables and persists remote control for
--the managed daemon, overriding a saved disabled value. It starts or bootstraps
--the daemon as needed. Plain `codex remote-control` runs a separate foreground
--server and does not change daemon settings; `codex remote-control stop` stops
--the managed daemon without clearing its saved remote-control preference.
--`daemon start` and `daemon restart` use that saved preference. `daemon bootstrap`
--sets it according to `--remote-control` (disabled when omitted).
-+Top-level `codex remote-control start` enables remote control and starts or
-+bootstraps the managed daemon. Plain `codex remote-control` runs a separate
-+foreground server. `codex remote-control stop` stops the managed daemon while
-+preserving its saved remote-control preference.
+@@ -185,18 +88,19 @@ remote-control preference.
+ `daemon start` and `daemon restart` use that saved preference. `daemon bootstrap`
+ sets it according to `--remote-control` (disabled when omitted).
  
 -`stop` sends a graceful termination request first, then force-terminates the
 -process after the configured grace window if it is still alive.
@@ -296,10 +345,10 @@ index 74721c8..38f673b 100644
 -- `app-server-updater.pid` for the pid-backed standalone updater loop
  - `daemon.lock` for daemon-wide lifecycle serialization
 diff --git a/codex-rs/app-server-daemon/src/backend/pid_tests.rs b/codex-rs/app-server-daemon/src/backend/pid_tests.rs
-index 19d262c..8dbb8b7 100644
+index 5deb52bb..474b4d39 100644
 --- a/codex-rs/app-server-daemon/src/backend/pid_tests.rs
 +++ b/codex-rs/app-server-daemon/src/backend/pid_tests.rs
-@@ -160,7 +160,7 @@ async fn start_retries_stale_empty_pid_file_under_its_own_lock() {
+@@ -288,7 +288,7 @@ async fn start_retries_stale_empty_pid_file_under_its_own_lock() {
  async fn legacy_launch_clears_recovery_best_effort() {
      for snapshot_is_directory in [false, true] {
          let home = TempDir::new().expect("temp dir");
@@ -308,11 +357,33 @@ index 19d262c..8dbb8b7 100644
          std::fs::create_dir_all(&state_dir).expect("state dir");
          let recovery_file = codex_app_server_transport::daemon_recovery_file_path(home.path());
          if snapshot_is_directory {
+diff --git a/codex-rs/app-server-daemon/src/background_command.rs b/codex-rs/app-server-daemon/src/background_command.rs
+index 1be0c813..8b02cfa4 100644
+--- a/codex-rs/app-server-daemon/src/background_command.rs
++++ b/codex-rs/app-server-daemon/src/background_command.rs
+@@ -13,7 +13,7 @@ pub(crate) fn set_working_directory(command: &mut Command, state_dir: &Path) ->
+         Err(err) if err.kind() == std::io::ErrorKind::NotFound => true,
+         Err(err) => return Err(err.into()),
+     };
+-    if let Ok(value) = std::env::var("CODEX_HOME")
++    if let Ok(value) = std::env::var("MESHAGENT_CODEX_HOME")
+         && !value.is_empty()
+     {
+         let home = codex_utils_home_dir::find_codex_home()?;
+@@ -28,7 +28,7 @@ pub(crate) fn set_working_directory(command: &mut Command, state_dir: &Path) ->
+             // The home resolver ignores non-Unicode env values; keep the valid original alias.
+             absolute.as_path()
+         };
+-        command.env("CODEX_HOME", preserved);
++        command.env("MESHAGENT_CODEX_HOME", preserved);
+     }
+     // Preserve process-scoped paths before changing cwd; CA names match CUSTOM_CA_ENV_KEYS.
+     for name in [
 diff --git a/codex-rs/app-server-daemon/src/lib.rs b/codex-rs/app-server-daemon/src/lib.rs
-index 15ba769..5e11144 100644
+index fecc94a8..a843c5cd 100644
 --- a/codex-rs/app-server-daemon/src/lib.rs
 +++ b/codex-rs/app-server-daemon/src/lib.rs
-@@ -34,9 +34,9 @@ use codex_app_server_protocol::RemoteControlConnectionStatus;
+@@ -42,9 +42,9 @@ use codex_app_server_protocol::RemoteControlConnectionStatus;
  use codex_app_server_protocol::RemoteControlPairingStartResponse;
  use codex_app_server_transport::app_server_control_socket_path;
  use codex_utils_home_dir::find_codex_home;
@@ -323,7 +394,7 @@ index 15ba769..5e11144 100644
  use serde::Serialize;
  use settings::DaemonSettings;
  use settings::MAX_SHUTDOWN_GRACE_SECONDS;
-@@ -53,7 +53,8 @@ const DAEMON_PID_FILE_NAME: &str = "daemon.pid";
+@@ -69,7 +69,8 @@ const DAEMON_PID_FILE_NAME: &str = "daemon.pid";
  const DAEMON_UPDATE_PID_FILE_NAME: &str = "daemon-updater.pid";
  const OPERATION_LOCK_FILE_NAME: &str = "daemon.lock";
  const SETTINGS_FILE_NAME: &str = "settings.json";
@@ -331,9 +402,9 @@ index 15ba769..5e11144 100644
 +const STATE_DIR_NAME: &str = "codex-app-server-daemon";
 +const DISTRIBUTION_UPDATES_ENABLED: bool = false;
  
- #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ #[derive(Debug, Clone, PartialEq, Eq)]
  pub enum LifecycleCommand {
-@@ -319,7 +320,7 @@ struct Daemon {
+@@ -363,7 +364,7 @@ struct Daemon {
  
  impl Daemon {
      fn from_environment() -> Result<Self> {
@@ -342,14 +413,19 @@ index 15ba769..5e11144 100644
          let socket_path = app_server_control_socket_path(codex_home.as_path())?
              .as_path()
              .to_path_buf();
-@@ -867,42 +868,10 @@ impl Daemon {
+@@ -1039,47 +1040,10 @@ impl Daemon {
      }
  
      async fn ensure_managed_updater(&self, settings: &DaemonSettings) -> Result<bool> {
 -        let updater = backend::pid_update_loop_backend(self.backend_paths(settings));
--        if !settings.auto_update_enabled {
+-        let allowed = if settings.auto_update_enabled {
+-            crate::update_policy::allowed(self).await
+-        } else {
+-            Ok(false)
+-        };
+-        if !matches!(&allowed, Ok(true)) {
 -            updater.stop().await?;
--            return Ok(false);
+-            return allowed;
 -        }
 -        if !self.is_stable_standalone_release()? {
 -            // An installer publishes current and the latest marker separately.
@@ -388,7 +464,7 @@ index 15ba769..5e11144 100644
      }
  
      fn is_stable_standalone_release(&self) -> Result<bool> {
-@@ -924,7 +893,7 @@ impl Daemon {
+@@ -1101,7 +1065,7 @@ impl Daemon {
              .parent()
              .and_then(Path::parent)
              .context("daemon settings path has no Codex home")?;
@@ -397,11 +473,12 @@ index 15ba769..5e11144 100644
      }
  
      fn has_latest_selection_marker(&self) -> bool {
-@@ -939,14 +908,7 @@ impl Daemon {
+@@ -1116,15 +1080,7 @@ impl Daemon {
      }
  
      async fn is_bootstrapped(&self, settings: &DaemonSettings) -> Result<bool> {
 -        if !settings.auto_update_enabled
+-            || !crate::update_policy::allowed(self).await.unwrap_or(false)
 -            || !self.is_stable_standalone_release()?
 -            || !managed_install::supports_daemon_update_loop(&self.managed_codex_bin).await
 -        {
@@ -413,16 +490,16 @@ index 15ba769..5e11144 100644
      }
  
      fn ensure_managed_codex_bin(&self) -> Result<()> {
-@@ -958,7 +920,7 @@ impl Daemon {
+@@ -1136,7 +1092,7 @@ impl Daemon {
  
          let managed_codex_path = self.managed_codex_bin.display();
          Err(anyhow!(
--            "daemon executable not found at {managed_codex_path}; repair the existing installation, or run `codex app-server daemon start` to install a missing daemon"
+-            "daemon executable not found at {managed_codex_path}; run `codex app-server daemon update --from-cli` from a complete CLI package to repair and pin the daemon"
 +            "managed MeshAgent Codex install not found at {managed_codex_path}; install it with the MeshAgent Codex distribution helper, then rerun the command"
          ))
      }
  
-@@ -1264,7 +1226,7 @@ mod tests {
+@@ -1442,7 +1398,7 @@ mod tests {
      #[tokio::test]
      async fn waiting_lifecycle_command_uses_migrated_installation() {
          let home = TempDir::new().expect("home");
@@ -431,7 +508,7 @@ index 15ba769..5e11144 100644
          let legacy = home.path().join("packages/standalone/current");
          std::fs::create_dir_all(&legacy).expect("legacy selection");
          let daemon = Daemon {
-@@ -1323,7 +1285,7 @@ mod tests {
+@@ -1501,7 +1457,7 @@ mod tests {
      #[tokio::test]
      async fn stop_and_fresh_start_discard_pending_thread_restore() {
          let home = TempDir::new().expect("home");
@@ -440,8 +517,8 @@ index 15ba769..5e11144 100644
          codex_uds::prepare_private_socket_directory(&state)
              .await
              .expect("private state directory");
-@@ -1381,7 +1343,7 @@ mod tests {
-             .expect("executable local bin");
+@@ -1556,7 +1512,7 @@ mod tests {
+             .expect("local bin");
          std::os::unix::fs::symlink("local-main", standalone.join("current"))
              .expect("current local build");
 -        let state = home.path().join("app-server-daemon");
@@ -449,7 +526,7 @@ index 15ba769..5e11144 100644
          let daemon = Daemon {
              log_diagnostics: false,
              socket_path: home
-@@ -1437,3 +1399,7 @@ mod tests {
+@@ -1633,3 +1589,7 @@ mod tests {
          );
      }
  }
@@ -458,10 +535,10 @@ index 15ba769..5e11144 100644
 +#[path = "meshagent_update_tests.rs"]
 +mod meshagent_update_tests;
 diff --git a/codex-rs/app-server-daemon/src/managed_install.rs b/codex-rs/app-server-daemon/src/managed_install.rs
-index ce3107f..4072d04 100644
+index c7afb4ff..65d5fe35 100644
 --- a/codex-rs/app-server-daemon/src/managed_install.rs
 +++ b/codex-rs/app-server-daemon/src/managed_install.rs
-@@ -14,6 +14,13 @@ use tokio::fs;
+@@ -14,12 +14,19 @@ use tokio::fs;
  use tokio::process::Command;
  use tokio::time::timeout;
  
@@ -473,19 +550,17 @@ index ce3107f..4072d04 100644
 +}
 +
  /// New daemons own their packages, regardless of how the calling CLI was installed.
- /// Preserve legacy launch state, including logs left after a daemon is stopped;
- /// settings, installer selections, and lock files alone do not prove a prior launch.
-@@ -24,7 +31,7 @@ pub(crate) fn package_root(codex_home: &Path) -> PathBuf {
-     {
-         return dedicated;
-     }
+ /// Legacy logs identify a stopped standalone daemon only while its selection exists.
+ pub(crate) fn package_root(codex_home: &Path) -> PathBuf {
+     let dedicated = codex_home.join("packages/app-server-daemon");
+     let present = |path: PathBuf| !matches!(path.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound);
 -    let state = codex_home.join("app-server-daemon");
 +    let state = codex_home.join(crate::STATE_DIR_NAME);
-     for (package, artifacts) in [
-         (
-             "app-server-daemon",
+     if present(dedicated.join("current"))
+         || present(state.join(crate::DAEMON_PID_FILE_NAME))
+         || present(state.join(crate::DAEMON_UPDATE_PID_FILE_NAME))
 diff --git a/codex-rs/app-server-daemon/src/managed_install_path_tests.rs b/codex-rs/app-server-daemon/src/managed_install_path_tests.rs
-index b227c7e..a9aaab5 100644
+index 858d4d18..859e254f 100644
 --- a/codex-rs/app-server-daemon/src/managed_install_path_tests.rs
 +++ b/codex-rs/app-server-daemon/src/managed_install_path_tests.rs
 @@ -13,7 +13,7 @@ fn discovers_package_and_legacy_installs() {
@@ -497,7 +572,7 @@ index b227c7e..a9aaab5 100644
      std::fs::create_dir(&state).unwrap();
      for name in ["settings.json", "daemon.lock", "app-server.pid.lock"] {
          std::fs::write(state.join(name), b"").unwrap();
-@@ -66,7 +66,7 @@ fn discovers_package_and_legacy_installs() {
+@@ -73,7 +73,7 @@ fn discovers_package_and_legacy_installs() {
  #[test]
  fn updater_only_runs_for_stable_installer_owned_releases() {
      let home = tempfile::TempDir::new().expect("home");
@@ -508,7 +583,7 @@ index b227c7e..a9aaab5 100644
      let standalone = home.path().join("packages/standalone");
 diff --git a/codex-rs/app-server-daemon/src/meshagent_update_tests.rs b/codex-rs/app-server-daemon/src/meshagent_update_tests.rs
 new file mode 100644
-index 0000000..c30cc00
+index 00000000..c30cc00a
 --- /dev/null
 +++ b/codex-rs/app-server-daemon/src/meshagent_update_tests.rs
 @@ -0,0 +1,95 @@
@@ -608,10 +683,10 @@ index 0000000..c30cc00
 +        .expect("use managed package");
 +}
 diff --git a/codex-rs/app-server-daemon/src/prepare_install.rs b/codex-rs/app-server-daemon/src/prepare_install.rs
-index ecf2501..031cd32 100644
+index 31670c31..5b88ae27 100644
 --- a/codex-rs/app-server-daemon/src/prepare_install.rs
 +++ b/codex-rs/app-server-daemon/src/prepare_install.rs
-@@ -25,19 +25,8 @@ pub struct InstallRequest {
+@@ -27,19 +27,8 @@ pub struct InstallRequest {
  }
  
  /// Prepare a missing package while the caller holds the daemon operation lock.
@@ -633,7 +708,7 @@ index ecf2501..031cd32 100644
  }
  
  /// Select this CLI's complete package and pin it, restarting only a running daemon.
-@@ -45,6 +34,10 @@ pub(super) async fn prepare(daemon: &Daemon, settings: &DaemonSettings) -> Resul
+@@ -47,6 +36,10 @@ pub(super) async fn prepare(daemon: &Daemon, settings: &DaemonSettings) -> Resul
  pub async fn update_from_cli(
      confirm: impl FnOnce(&InstallRequest) -> Result<bool>,
  ) -> Result<Option<crate::UpdateOutput>> {
@@ -644,20 +719,11 @@ index ecf2501..031cd32 100644
      crate::ensure_supported_platform()?;
      #[cfg(windows)]
      crate::backend::windows::ensure_not_elevated()?;
-@@ -110,7 +103,7 @@ async fn prepare_from_package(
-         }
-         if !matches!(root.join("current").symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-             || ["daemon.pid", "daemon.stderr.log", "daemon-updater.pid", "daemon-updater.stderr.log"]
--                .iter().any(|name| !matches!(home.join("app-server-daemon").join(name).symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound))
-+                .iter().any(|name| !matches!(home.join("codex-app-server-daemon").join(name).symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound))
-         {
-             daemon.ensure_managed_codex_bin()?;
-             return Ok(true);
 diff --git a/codex-rs/app-server-daemon/src/prepare_install_tests.rs b/codex-rs/app-server-daemon/src/prepare_install_tests.rs
-index 810a45b..c34a69e 100644
+index 3777abcf..0da83305 100644
 --- a/codex-rs/app-server-daemon/src/prepare_install_tests.rs
 +++ b/codex-rs/app-server-daemon/src/prepare_install_tests.rs
-@@ -10,7 +10,7 @@ use std::path::Path;
+@@ -12,7 +12,7 @@ use std::path::Path;
  use std::path::PathBuf;
  
  fn daemon(home: &std::path::Path) -> crate::Daemon {
@@ -666,7 +732,7 @@ index 810a45b..c34a69e 100644
      crate::Daemon {
          log_diagnostics: false,
          socket_path: state.join("app-server.sock"),
-@@ -156,7 +156,7 @@ async fn legacy_selection_is_not_migrated_or_refreshed() {
+@@ -218,7 +218,7 @@ async fn legacy_selection_is_not_migrated_or_refreshed() {
      let legacy = home.join("packages/standalone");
      let bin = package(&legacy.join("releases/old"), "0.150.0");
      std::os::unix::fs::symlink("releases/old", legacy.join("current")).unwrap();
@@ -675,7 +741,7 @@ index 810a45b..c34a69e 100644
      std::fs::create_dir(&state).unwrap();
      std::fs::write(state.join("app-server.stderr.log"), b"").unwrap();
      let source = temp.path().join("new");
-@@ -245,7 +245,7 @@ async fn explicit_selection_requires_unchanged_cli_and_pins_all_versions() {
+@@ -307,7 +307,7 @@ async fn explicit_selection_requires_unchanged_cli_and_pins_all_versions() {
              std::fs::remove_file(root.join("current")).unwrap();
              std::os::unix::fs::symlink(root.join("releases").join(name), root.join("current"))
                  .unwrap();
@@ -684,17 +750,35 @@ index 810a45b..c34a69e 100644
              std::fs::create_dir_all(&state).unwrap();
              std::fs::write(state.join("app-server.stderr.log"), b"").unwrap();
          }
-@@ -377,7 +377,7 @@ async fn broken_selection_is_not_a_missing_installation() {
+@@ -449,7 +449,7 @@ async fn broken_selection_requires_explicit_repair() {
+     let home = temp.path().join("home");
+     let source = temp.path().join("source");
+     let bin = package(&source, "0.152.0");
+-    let daemon = daemon(&home).current_installation().unwrap();
++    let daemon = daemon(&home);
+     let current = home.join("packages/app-server-daemon/current");
+     std::fs::create_dir_all(current.parent().unwrap()).unwrap();
+     std::os::unix::fs::symlink("missing-release", &current).unwrap();
+@@ -466,7 +466,7 @@ async fn broken_selection_requires_explicit_repair() {
      assert!(
          error
              .to_string()
--            .contains("repair the existing installation")
+-            .contains("codex app-server daemon update --from-cli")
 +            .contains("MeshAgent Codex distribution helper")
      );
-     assert_eq!(
-         std::fs::read_link(current).unwrap(),
+     let start_error = daemon.start(&BTreeMap::new()).await.unwrap_err();
+     assert_eq!(start_error.failure_reason(), "install");
+@@ -486,7 +486,7 @@ async fn broken_selection_requires_explicit_repair() {
+             |_| Ok(true),
+         )
+     };
+-    std::fs::create_dir_all(home.join("app-server-daemon")).unwrap();
++    std::fs::create_dir_all(home.join(crate::STATE_DIR_NAME)).unwrap();
+     let updater = daemon.update_pid_file.clone();
+     std::fs::write(&updater, b"ambiguous").unwrap();
+     repair().await.expect_err("cannot verify updater");
 diff --git a/codex-rs/app-server-daemon/src/settings_tests.rs b/codex-rs/app-server-daemon/src/settings_tests.rs
-index c8d81fb..597d165 100644
+index c8d81fb8..597d1658 100644
 --- a/codex-rs/app-server-daemon/src/settings_tests.rs
 +++ b/codex-rs/app-server-daemon/src/settings_tests.rs
 @@ -133,7 +133,7 @@ async fn update_interval_accepts_long_values_and_rejects_zero() {
@@ -707,10 +791,10 @@ index c8d81fb..597d165 100644
      let path = dir.join("settings.json");
      for (contents, presence) in [
 diff --git a/codex-rs/app-server-daemon/src/update_loop.rs b/codex-rs/app-server-daemon/src/update_loop.rs
-index 8f55126..53c5b25 100644
+index 7034cae8..30d38005 100644
 --- a/codex-rs/app-server-daemon/src/update_loop.rs
 +++ b/codex-rs/app-server-daemon/src/update_loop.rs
-@@ -41,10 +41,16 @@ mod manual_update;
+@@ -46,10 +46,16 @@ mod manual_update;
  #[path = "migration.rs"]
  mod migration;
  
@@ -727,7 +811,7 @@ index 8f55126..53c5b25 100644
      if daemon
          .pid_file
          .file_name()
-@@ -71,6 +77,10 @@ pub(crate) async fn run(
+@@ -80,6 +86,10 @@ pub(crate) async fn run(
      http_client_factory: HttpClientFactory,
      restore_release: Option<String>,
  ) -> Result<()> {
@@ -735,14 +819,32 @@ index 8f55126..53c5b25 100644
 +        DISTRIBUTION_UPDATES_ENABLED,
 +        "standalone updates are disabled in MeshAgent Codex; install updates through the MeshAgent distribution tooling"
 +    );
+     let daemon = Daemon::from_environment()?;
+     crate::backend::stderr_log::start(daemon.update_pid_file.with_extension("stderr.log"));
      let http = RouteAwareClientPool::new_without_request_logging(
-         http_client_factory,
-         ClientRouteClass::Other,
 diff --git a/codex-rs/app-server-daemon/src/update_loop_tests.rs b/codex-rs/app-server-daemon/src/update_loop_tests.rs
-index d932742..291f799 100644
+index 97c82480..42613ed1 100644
 --- a/codex-rs/app-server-daemon/src/update_loop_tests.rs
 +++ b/codex-rs/app-server-daemon/src/update_loop_tests.rs
-@@ -56,6 +56,7 @@ struct FakeInstallerHttp {
+@@ -84,7 +84,7 @@ fn updater_reexec_preserves_paths_and_recovers_deleted_working_directory() {
+         let executable = home.path().join("updater");
+         std::fs::write(
+         &executable,
+-        b"#!/bin/sh\ntest -d \"$CODEX_HOME\" || exit 1\n{ pwd -P; printf '%s\\n' \"$CODEX_HOME\" \"$CODEX_SQLITE_HOME\" \"$AWS_CONFIG_FILE\" \"$SSL_CERT_DIR\" \"$NPM_CONFIG_CAFILE\"; } > \"$CODEX_TEST_UPDATER_OUTPUT\"\n",
++        b"#!/bin/sh\ntest -d \"$MESHAGENT_CODEX_HOME\" || exit 1\n{ pwd -P; printf '%s\\n' \"$MESHAGENT_CODEX_HOME\" \"$CODEX_SQLITE_HOME\" \"$AWS_CONFIG_FILE\" \"$SSL_CERT_DIR\" \"$NPM_CONFIG_CAFILE\"; } > \"$CODEX_TEST_UPDATER_OUTPUT\"\n",
+     )
+     .expect("updater shim");
+         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
+@@ -108,7 +108,7 @@ fn updater_reexec_preserves_paths_and_recovers_deleted_working_directory() {
+             .env("CODEX_TEST_UPDATER_STATE", &state)
+             .env("CODEX_TEST_UPDATER_OUTPUT", &output)
+             .env("CODEX_TEST_UPDATER_DELETE_CWD", delete_cwd.to_string())
+-            .env("CODEX_HOME", format!("../{home_name}"))
++            .env("MESHAGENT_CODEX_HOME", format!("../{home_name}"))
+             .env("CODEX_SQLITE_HOME", " sqlite ")
+             .env("AWS_CONFIG_FILE", "~/config")
+             .env("NPM_CONFIG_CAFILE", ca_file)
+@@ -196,6 +196,7 @@ struct FakeInstallerHttp {
  
  #[cfg(unix)]
  #[tokio::test]
@@ -750,7 +852,16 @@ index d932742..291f799 100644
  async fn explicit_update_migrates_running_and_stopped_installations() {
      for (running, local) in [(false, false), (true, false), (false, true), (true, true)] {
          let home = TempDir::new().unwrap();
-@@ -296,7 +297,7 @@ fn manual_update_daemon(home: &TempDir) -> (Daemon, String) {
+@@ -273,7 +274,7 @@ test "$CODEX_INSTALL_DEFER_SELECTION" = 1
+ test "$CODEX_INSTALL_IF_CURRENT" = 0
+ test "$CODEX_INSTALL_DAEMON_ONLY" = 1
+ test "$CODEX_INSTALL_IF_LATEST" = 0
+-root="$CODEX_HOME/packages/app-server-daemon"
++root="$MESHAGENT_CODEX_HOME/packages/app-server-daemon"
+ mkdir -p "$root/releases/{release}/bin"
+ printf '#!/bin/sh\nif [ "$1" = --version ]; then echo codex 1.0.0; else exit 2; fi\n' > "$root/releases/{release}/bin/codex"
+ chmod +x "$root/releases/{release}/bin/codex"
+@@ -436,7 +437,7 @@ fn manual_update_daemon(home: &TempDir) -> (Daemon, String) {
      std::os::unix::fs::symlink(format!("releases/{release}"), standalone.join("current"))
          .expect("current release");
      std::fs::write(standalone.join("auto-update-version"), &release).expect("latest marker");
@@ -759,7 +870,42 @@ index d932742..291f799 100644
      std::fs::create_dir(&state).unwrap();
      std::fs::write(state.join("app-server.stderr.log"), b"").unwrap();
      (
-@@ -538,6 +539,7 @@ async fn test_control_server(
+@@ -465,7 +466,7 @@ async fn manual_request_retries_after_updater_replacement() {
+     use tokio::io::AsyncReadExt;
+     use tokio::io::AsyncWriteExt;
+ 
+-    let home = TempDir::new().expect("home");
++    let home = tempfile::tempdir_in("/tmp").expect("home");
+     let (daemon, _) = manual_update_daemon(&home);
+     let socket_path = daemon.manual_update_socket_path();
+     codex_uds::prepare_private_socket_directory(socket_path.parent().expect("socket parent"))
+@@ -519,7 +520,7 @@ async fn manual_request_accepts_maximum_installer_stderr_detail() {
+     use tokio::io::AsyncReadExt;
+     use tokio::io::AsyncWriteExt;
+ 
+-    let home = TempDir::new().expect("home");
++    let home = tempfile::tempdir_in("/tmp").expect("home");
+     let (daemon, _) = manual_update_daemon(&home);
+     let socket_path = daemon.manual_update_socket_path();
+     codex_uds::prepare_private_socket_directory(socket_path.parent().expect("socket parent"))
+@@ -558,7 +559,7 @@ async fn manual_request_accepts_maximum_installer_stderr_detail() {
+ async fn manual_request_recovers_when_one_shot_updater_exits() {
+     use tokio::io::AsyncReadExt;
+ 
+-    let home = TempDir::new().expect("home");
++    let home = tempfile::tempdir_in("/tmp").expect("home");
+     let (daemon, _) = manual_update_daemon(&home);
+     let socket_path = daemon.manual_update_socket_path();
+     codex_uds::prepare_private_socket_directory(socket_path.parent().expect("socket parent"))
+@@ -718,6 +719,7 @@ async fn test_control_server(
+ 
+ #[cfg(unix)]
+ #[tokio::test]
++#[ignore = "MeshAgent distribution tooling owns package installation and updates"]
+ async fn scheduled_no_op_preserves_daemon_and_hands_off_stale_updater() {
+     let home = TempDir::new().expect("home");
+     let (mut daemon, release) = manual_update_daemon(&home);
+@@ -825,6 +827,7 @@ async fn scheduled_resource_only_update_restarts_daemon() {
  
  #[cfg(unix)]
  #[tokio::test]
@@ -767,7 +913,7 @@ index d932742..291f799 100644
  async fn manual_update_restarts_managed_daemon_with_automatic_updates_disabled() {
      check_manual_update_restart("standalone").await;
  }
-@@ -651,7 +653,9 @@ async fn confirmed_feature_restart_preserves_ownership_and_skips_matching_settin
+@@ -967,7 +970,9 @@ async fn confirmed_feature_restart_preserves_ownership_and_skips_matching_settin
                  .unwrap_err();
              std::fs::rename(saved_package, selected_package).unwrap();
              assert!(
@@ -778,7 +924,7 @@ index d932742..291f799 100644
                  "{error:#}"
              );
              assert_eq!(daemon.load_settings().await.unwrap(), original);
-@@ -688,6 +692,7 @@ async fn confirmed_feature_restart_preserves_ownership_and_skips_matching_settin
+@@ -1004,6 +1009,7 @@ async fn confirmed_feature_restart_preserves_ownership_and_skips_matching_settin
  
  #[cfg(unix)]
  #[tokio::test]
@@ -786,7 +932,7 @@ index d932742..291f799 100644
  async fn manual_update_restarts_local_daemon_with_automatic_updates_disabled() {
      check_manual_update_restart("app-server-daemon").await;
  }
-@@ -937,6 +942,7 @@ async fn update_rejects_a_package_root_change_during_download() {
+@@ -1291,6 +1297,7 @@ async fn update_rejects_a_package_root_change_during_download() {
  
  #[cfg(unix)]
  #[tokio::test]
@@ -795,10 +941,10 @@ index d932742..291f799 100644
      let home = TempDir::new().unwrap();
      let (mut daemon, release) = manual_update_daemon(&home);
 diff --git a/codex-rs/app-server-transport/src/transport/mod.rs b/codex-rs/app-server-transport/src/transport/mod.rs
-index 232ce94..ffc4f9e 100644
+index 84935e2b..27146133 100644
 --- a/codex-rs/app-server-transport/src/transport/mod.rs
 +++ b/codex-rs/app-server-transport/src/transport/mod.rs
-@@ -50,14 +50,14 @@ pub use websocket::start_websocket_acceptor;
+@@ -53,14 +53,14 @@ pub use websocket::start_websocket_acceptor;
  const INTERNAL_ERROR_CODE: i64 = -32603;
  const OVERLOADED_ERROR_CODE: i64 = -32001;
  
@@ -818,10 +964,10 @@ index 232ce94..ffc4f9e 100644
  }
  
 diff --git a/codex-rs/app-server-transport/src/transport/unix_socket_tests.rs b/codex-rs/app-server-transport/src/transport/unix_socket_tests.rs
-index e19834f..dd81961 100644
+index 7347cb77..3c6790d8 100644
 --- a/codex-rs/app-server-transport/src/transport/unix_socket_tests.rs
 +++ b/codex-rs/app-server-transport/src/transport/unix_socket_tests.rs
-@@ -453,21 +453,13 @@ fn default_control_socket_path() -> AbsolutePathBuf {
+@@ -520,21 +520,13 @@ fn default_control_socket_path() -> AbsolutePathBuf {
  }
  
  fn test_socket_path(temp_dir: &Path) -> AbsolutePathBuf {
@@ -847,11 +993,62 @@ index e19834f..dd81961 100644
  }
  
  async fn connect_to_socket(socket_path: &Path) -> IoResult<UnixStream> {
+diff --git a/codex-rs/app-server/src/request_processors/feedback_doctor_report.rs b/codex-rs/app-server/src/request_processors/feedback_doctor_report.rs
+index b01e490b..667c5031 100644
+--- a/codex-rs/app-server/src/request_processors/feedback_doctor_report.rs
++++ b/codex-rs/app-server/src/request_processors/feedback_doctor_report.rs
+@@ -114,7 +114,7 @@ fn doctor_command(executable: &Path, cwd: &Path, codex_home: &Path) -> Command {
+         .arg("--json")
+         .arg("--feedback")
+         .current_dir(codex_home)
+-        .env("CODEX_HOME", codex_home);
++        .env("MESHAGENT_CODEX_HOME", codex_home);
+     command
+ }
+ 
+@@ -220,7 +220,10 @@ mod tests {
+         );
+         assert_eq!(
+             command.get_envs().collect::<Vec<_>>(),
+-            [("CODEX_HOME".as_ref(), Some(codex_home.path().as_os_str()))]
++            [(
++                "MESHAGENT_CODEX_HOME".as_ref(),
++                Some(codex_home.path().as_os_str())
++            )]
+         );
+     }
+ 
+diff --git a/codex-rs/app-server/tests/common/json_logging.rs b/codex-rs/app-server/tests/common/json_logging.rs
+index dce9aac2..b39978cb 100644
+--- a/codex-rs/app-server/tests/common/json_logging.rs
++++ b/codex-rs/app-server/tests/common/json_logging.rs
+@@ -97,7 +97,7 @@ pub fn app_server_json_shutdown_event(
+     )?;
+     let output = Command::new(codex_utils_cargo_bin::cargo_bin(binary)?)
+         .stdin(Stdio::null())
+-        .env("CODEX_HOME", codex_home)
++        .env("MESHAGENT_CODEX_HOME", codex_home)
+         .env(
+             "CODEX_APP_SERVER_MANAGED_CONFIG_PATH",
+             codex_home.join("managed_config.toml"),
+diff --git a/codex-rs/app-server/tests/common/local_websocket_exec_server.rs b/codex-rs/app-server/tests/common/local_websocket_exec_server.rs
+index 730775b5..01f54ff8 100644
+--- a/codex-rs/app-server/tests/common/local_websocket_exec_server.rs
++++ b/codex-rs/app-server/tests/common/local_websocket_exec_server.rs
+@@ -27,7 +27,7 @@ impl LocalWebsocketExecServer {
+         command.stdout(Stdio::piped());
+         command.stderr(Stdio::inherit());
+         command.current_dir(codex_home);
+-        command.env("CODEX_HOME", codex_home);
++        command.env("MESHAGENT_CODEX_HOME", codex_home);
+         #[cfg(target_os = "linux")]
+         command.env(
+             CODEX_LINUX_SANDBOX_EXE_ENV_VAR,
 diff --git a/codex-rs/app-server/tests/common/test_app_server.rs b/codex-rs/app-server/tests/common/test_app_server.rs
-index 39fbef2..d3b6a42 100644
+index 7f1465d1..2578d0f8 100644
 --- a/codex-rs/app-server/tests/common/test_app_server.rs
 +++ b/codex-rs/app-server/tests/common/test_app_server.rs
-@@ -263,7 +263,7 @@ impl TestAppServer {
+@@ -294,7 +294,7 @@ impl TestAppServer {
          cmd.stdout(Stdio::piped());
          cmd.stderr(Stdio::piped());
          cmd.current_dir(codex_home);
@@ -860,8 +1057,201 @@ index 39fbef2..d3b6a42 100644
          cmd.env("RUST_LOG", "warn");
          // Keep integration tests isolated from host managed configuration.
          cmd.env(
+diff --git a/codex-rs/app-server/tests/suite/strict_config.rs b/codex-rs/app-server/tests/suite/strict_config.rs
+index 5f6b4aee..89ee509e 100644
+--- a/codex-rs/app-server/tests/suite/strict_config.rs
++++ b/codex-rs/app-server/tests/suite/strict_config.rs
+@@ -83,7 +83,7 @@ foo = "bar"
+     )?;
+ 
+     let output = Command::new(codex_utils_cargo_bin::cargo_bin("codex-app-server")?)
+-        .env("CODEX_HOME", codex_home.path())
++        .env("MESHAGENT_CODEX_HOME", codex_home.path())
+         .env(
+             "CODEX_APP_SERVER_MANAGED_CONFIG_PATH",
+             codex_home.path().join("managed_config.toml"),
+@@ -110,7 +110,7 @@ fn relative_managed_otel_helper_fails_startup(command: &str) -> Result<()> {
+         format!("[otel]\nheaders_helper = '{command}'"),
+     )?;
+     let output = Command::new(codex_utils_cargo_bin::cargo_bin("codex-app-server")?)
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env(
+             "CODEX_APP_SERVER_MANAGED_CONFIG_PATH",
+             home.path().join("managed_config.toml"),
+@@ -148,7 +148,7 @@ fn managed_auth_requirements_fail_closed_for_standalone_app_server() -> Result<(
+         std::fs::write(codex_home.path().join("config.toml"), config)?;
+ 
+         let output = Command::new(codex_utils_cargo_bin::cargo_bin("codex-app-server")?)
+-            .env("CODEX_HOME", codex_home.path())
++            .env("MESHAGENT_CODEX_HOME", codex_home.path())
+             .env(
+                 "CODEX_APP_SERVER_MANAGED_CONFIG_PATH",
+                 codex_home.path().join("managed_config.toml"),
+diff --git a/codex-rs/app-server/tests/suite/v2/account_enterprise_tests.rs b/codex-rs/app-server/tests/suite/v2/account_enterprise_tests.rs
+index 2068aac2..3df40318 100644
+--- a/codex-rs/app-server/tests/suite/v2/account_enterprise_tests.rs
++++ b/codex-rs/app-server/tests/suite/v2/account_enterprise_tests.rs
+@@ -186,7 +186,7 @@ async fn enterprise_login_attempt_lifecycle() -> Result<()> {
+                 "--nocapture",
+             ])
+             .env(CHILD, "1")
+-            .env("CODEX_HOME", home.path())
++            .env("MESHAGENT_CODEX_HOME", home.path())
+             .env(
+                 REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR,
+                 format!("{}/oauth/token", oauth_server.uri()),
+@@ -1603,7 +1603,7 @@ async fn enterprise_login_setup_is_cancelled_by_account_changes() -> Result<()>
+                 "--nocapture",
+             ])
+             .env(CHILD, "1")
+-            .env("CODEX_HOME", home.path())
++            .env("MESHAGENT_CODEX_HOME", home.path())
+             .env(
+                 REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR,
+                 format!("{}/oauth/token", oauth_server.uri()),
+diff --git a/codex-rs/app-server/tests/suite/v2/config_server_tests.rs b/codex-rs/app-server/tests/suite/v2/config_server_tests.rs
+index bfcd5063..d5dab4d2 100644
+--- a/codex-rs/app-server/tests/suite/v2/config_server_tests.rs
++++ b/codex-rs/app-server/tests/suite/v2/config_server_tests.rs
+@@ -318,7 +318,7 @@ async fn stdin_token_startup(
+         .await;
+     let mut child = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+         .current_dir(home.path())
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env("CODEX_CA_CERTIFICATE", ca)
+         .env("NO_PROXY", "127.0.0.1")
+         .args(["-c", &format!("chatgpt_base_url={origin:?}")])
+diff --git a/codex-rs/app-server/tests/suite/v2/connection_handling_stdio_tests.rs b/codex-rs/app-server/tests/suite/v2/connection_handling_stdio_tests.rs
+index 587c5197..ca57ec31 100644
+--- a/codex-rs/app-server/tests/suite/v2/connection_handling_stdio_tests.rs
++++ b/codex-rs/app-server/tests/suite/v2/connection_handling_stdio_tests.rs
+@@ -54,7 +54,7 @@ async fn stdio_sigterm_times_out_with_blocked_stderr() -> Result<()> {
+     let codex_home = TempDir::new()?;
+     let mut process = tokio::process::Command::new(cargo_bin("codex-app-server")?)
+         .args(DEFAULT_APP_SERVER_TEST_ARGS)
+-        .env("CODEX_HOME", codex_home.path())
++        .env("MESHAGENT_CODEX_HOME", codex_home.path())
+         .env(
+             "CODEX_APP_SERVER_MANAGED_CONFIG_PATH",
+             codex_home.path().join("managed_config.toml"),
+diff --git a/codex-rs/app-server/tests/suite/v2/connection_handling_websocket.rs b/codex-rs/app-server/tests/suite/v2/connection_handling_websocket.rs
+index 110f8e50..f1daf274 100644
+--- a/codex-rs/app-server/tests/suite/v2/connection_handling_websocket.rs
++++ b/codex-rs/app-server/tests/suite/v2/connection_handling_websocket.rs
+@@ -653,7 +653,7 @@ pub(super) async fn spawn_websocket_server_with_env(
+         .stdin(Stdio::null())
+         .stdout(Stdio::null())
+         .stderr(Stdio::piped())
+-        .env("CODEX_HOME", codex_home)
++        .env("MESHAGENT_CODEX_HOME", codex_home)
+         .env("RUST_LOG", "warn")
+         .env("OTEL_METRIC_EXPORT_INTERVAL", "200");
+     for (key, value) in env_overrides {
+@@ -794,7 +794,7 @@ async fn run_websocket_server_to_completion_with_args(
+         .stdin(Stdio::null())
+         .stdout(Stdio::null())
+         .stderr(Stdio::piped())
+-        .env("CODEX_HOME", codex_home)
++        .env("MESHAGENT_CODEX_HOME", codex_home)
+         .env("RUST_LOG", "warn");
+     timeout(DEFAULT_READ_TIMEOUT, cmd.output())
+         .await
+diff --git a/codex-rs/app-server/tests/suite/v2/daemon_update_recovery.rs b/codex-rs/app-server/tests/suite/v2/daemon_update_recovery.rs
+index 7b6fc07c..31795c64 100644
+--- a/codex-rs/app-server/tests/suite/v2/daemon_update_recovery.rs
++++ b/codex-rs/app-server/tests/suite/v2/daemon_update_recovery.rs
+@@ -985,7 +985,7 @@ pub(super) fn spawn_server(home: &Path, socket_path: &Path) -> Result<Child> {
+     Ok(Command::new(binary)
+         .args(["--listen", &format!("unix://{}", socket_path.display())])
+         .args(DEFAULT_APP_SERVER_TEST_ARGS)
+-        .env("CODEX_HOME", home)
++        .env("MESHAGENT_CODEX_HOME", home)
+         // Match TestAppServer's isolation from the host's managed configuration.
+         .env(
+             "CODEX_APP_SERVER_MANAGED_CONFIG_PATH",
+diff --git a/codex-rs/app-server/tests/suite/v2/executor_mcp.rs b/codex-rs/app-server/tests/suite/v2/executor_mcp.rs
+index 1f2232ab..0cffd316 100644
+--- a/codex-rs/app-server/tests/suite/v2/executor_mcp.rs
++++ b/codex-rs/app-server/tests/suite/v2/executor_mcp.rs
+@@ -148,7 +148,7 @@ async fn selected_executor_discovers_browser_mcp_with_executor_only_bearer_token
+         .args(["exec-server", "--listen", "ws://127.0.0.1:0"])
+         .stdout(Stdio::piped())
+         .kill_on_drop(true)
+-        .env("CODEX_HOME", executor_home.path())
++        .env("MESHAGENT_CODEX_HOME", executor_home.path())
+         .env(PROJECT_MCP_BEARER_ENV_NAME, PROJECT_MCP_BEARER_TOKEN)
+         .env("HTTP_PROXY", format!("http://{http_addr}"))
+         .spawn()?;
+@@ -318,7 +318,7 @@ async fn legacy_executor_blocks_plugin_host_credentials_and_keeps_host_owned_mcp
+         .args(["exec-server", "--listen", "ws://127.0.0.1:0"])
+         .stdout(Stdio::piped())
+         .kill_on_drop(true)
+-        .env("CODEX_HOME", executor_home.path())
++        .env("MESHAGENT_CODEX_HOME", executor_home.path())
+         .env(TOKEN_ENV, EXECUTOR_TOKEN)
+         .spawn()?;
+     let stdout = executor.stdout.take().expect("executor stdout is piped");
+@@ -575,7 +575,7 @@ async fn cached_executor_mcp_cannot_read_host_token_after_capability_downgrade()
+         .args(["exec-server", "--listen", "ws://127.0.0.1:0"])
+         .stdout(Stdio::piped())
+         .kill_on_drop(true)
+-        .env("CODEX_HOME", executor_home.path())
++        .env("MESHAGENT_CODEX_HOME", executor_home.path())
+         .env(TOKEN_ENV, EXECUTOR_TOKEN)
+         .spawn()?;
+     let mut lines = BufReader::new(executor.stdout.take().expect("executor stdout")).lines();
+@@ -1089,7 +1089,7 @@ async fn selected_executor_plugin_exposes_its_mcps_only_to_that_thread() -> Resu
+         .args(["exec-server", "--listen", "ws://127.0.0.1:0"])
+         .stdout(Stdio::piped())
+         .kill_on_drop(true)
+-        .env("CODEX_HOME", executor_home.path())
++        .env("MESHAGENT_CODEX_HOME", executor_home.path())
+         .env(EXECUTOR_ENV_NAME, EXECUTOR_ENV_VALUE)
+         .env(EXECUTOR_HTTP_AUTH_ENV_NAME, EXECUTOR_HTTP_AUTH_ENV_VALUE)
+         .env("HTTP_PROXY", format!("http://{http_addr}"))
+diff --git a/codex-rs/app-server/tests/suite/v2/gcp_setup_tests.rs b/codex-rs/app-server/tests/suite/v2/gcp_setup_tests.rs
+index af64a6d2..cad990b6 100644
+--- a/codex-rs/app-server/tests/suite/v2/gcp_setup_tests.rs
++++ b/codex-rs/app-server/tests/suite/v2/gcp_setup_tests.rs
+@@ -252,7 +252,7 @@ async fn setup_gcp_validates_the_auth_override_relative_to_the_startup_directory
+         .with_codex_home(startup.path())
+         .with_env_overrides(CLEARED_AUTH_ENV)
+         .with_env_overrides(&[(
+-            "CODEX_HOME",
++            "MESHAGENT_CODEX_HOME",
+             Some(home.path().to_str().context("non-UTF-8 CODEX_HOME")?),
+         )])
+         .with_args(&["-c", &format!("model_providers.gcp.auth={auth}")])
+diff --git a/codex-rs/app-server/tests/suite/v2/remote_control.rs b/codex-rs/app-server/tests/suite/v2/remote_control.rs
+index 96f9e879..0cb42152 100644
+--- a/codex-rs/app-server/tests/suite/v2/remote_control.rs
++++ b/codex-rs/app-server/tests/suite/v2/remote_control.rs
+@@ -226,7 +226,7 @@ async fn explicit_remote_control_startup_fails_when_disabled_by_requirements() -
+         .join("app-server.sock");
+     let transport =
+         AppServerTransport::from_listen_url(&format!("unix://{}", socket_path.display()))?;
+-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
++    let _codex_home_guard = EnvVarGuard::set("MESHAGENT_CODEX_HOME", codex_home.path().as_os_str());
+ 
+     let result = timeout(
+         STARTUP_TIMEOUT,
+diff --git a/codex-rs/app-server/tests/suite/v2/selected_capability_stack.rs b/codex-rs/app-server/tests/suite/v2/selected_capability_stack.rs
+index 9e367c6a..e5f97e8c 100644
+--- a/codex-rs/app-server/tests/suite/v2/selected_capability_stack.rs
++++ b/codex-rs/app-server/tests/suite/v2/selected_capability_stack.rs
+@@ -830,7 +830,7 @@ async fn spawn_exec_server(codex_home: &std::path::Path) -> Result<(Child, Strin
+         .stdout(Stdio::piped())
+         .stderr(Stdio::inherit())
+         .kill_on_drop(true)
+-        .env("CODEX_HOME", codex_home)
++        .env("MESHAGENT_CODEX_HOME", codex_home)
+         .env(EXECUTOR_ENV_NAME, EXECUTOR_ENV_VALUE)
+         .spawn()?;
+     let stdout = child
 diff --git a/codex-rs/cli/src/bin/logs_client.rs b/codex-rs/cli/src/bin/logs_client.rs
-index e6227a7..01637e6 100644
+index 60981ad9..a9279b3b 100644
 --- a/codex-rs/cli/src/bin/logs_client.rs
 +++ b/codex-rs/cli/src/bin/logs_client.rs
 @@ -17,8 +17,8 @@ use owo_colors::OwoColorize;
@@ -876,10 +1266,10 @@ index e6227a7..01637e6 100644
  
      /// Direct path to the logs SQLite database. Overrides --codex-home.
 diff --git a/codex-rs/cli/src/cloud_config.rs b/codex-rs/cli/src/cloud_config.rs
-index 5e87d12..99aa27e 100644
+index d9b00e02..36418e99 100644
 --- a/codex-rs/cli/src/cloud_config.rs
 +++ b/codex-rs/cli/src/cloud_config.rs
-@@ -36,7 +36,7 @@ pub(crate) async fn config_builder(
+@@ -51,7 +51,7 @@ pub async fn config_builder(
      let cli_overrides = config_overrides
          .parse_overrides()
          .map_err(anyhow::Error::msg)?;
@@ -889,19 +1279,49 @@ index 5e87d12..99aa27e 100644
          Some(cwd) => AbsolutePathBuf::relative_to_current_dir(cwd),
          None => AbsolutePathBuf::current_dir(),
 diff --git a/codex-rs/cli/src/daemon_update_tests.rs b/codex-rs/cli/src/daemon_update_tests.rs
-index d93069f..a6306c4 100644
+index 5991829b..03ed596f 100644
 --- a/codex-rs/cli/src/daemon_update_tests.rs
 +++ b/codex-rs/cli/src/daemon_update_tests.rs
-@@ -4,7 +4,7 @@ use pretty_assertions::assert_eq;
+@@ -6,37 +6,7 @@ use pretty_assertions::assert_eq;
  use std::os::unix::fs::PermissionsExt;
  
  #[test]
+-fn package_update_runs_outside_the_project() -> anyhow::Result<()> {
+-    const CHILD: &str = "CODEX_TEST_PACKAGE_UPDATE_CHILD";
+-    if std::env::var_os(CHILD).is_some() {
+-        return run_update_action(UpdateAction::PnpmGlobalLatest, /*cli_executable*/ None);
+-    }
+-
+-    let project = tempfile::tempdir()?;
+-    let bin = tempfile::tempdir()?;
+-    codex_utils_cargo_bin::write_executable(
+-        &bin.path().join("pnpm"),
+-        "#!/bin/sh\npwd -P > \"$0.cwd\"\n",
+-    )?;
+-    assert_cmd::Command::new(std::env::current_exe()?)
+-        .args([
+-            "--exact",
+-            "daemon_update_tests::package_update_runs_outside_the_project",
+-        ])
+-        .current_dir(project.path())
+-        .env("TMPDIR", project.path())
+-        .env("PATH", bin.path())
+-        .env(CHILD, "1")
+-        .assert()
+-        .success();
+-
+-    let cwd = std::fs::read_to_string(bin.path().join("pnpm.cwd"))?;
+-    assert!(!std::path::Path::new(cwd.trim_end()).starts_with(project.path().canonicalize()?));
+-    Ok(())
+-}
+-
+-#[test]
 -fn daemon_handoff_uses_selected_executable_and_propagates_failure() -> anyhow::Result<()> {
 +fn enterprise_daemon_update_never_launches_selected_executable() -> anyhow::Result<()> {
      let dir = tempfile::tempdir()?;
      let executable = dir.path().join("launching CLI");
      let receipt = dir.path().join("launching CLI.args");
-@@ -13,25 +13,17 @@ fn daemon_handoff_uses_selected_executable_and_propagates_failure() -> anyhow::R
+@@ -45,25 +15,17 @@ fn daemon_handoff_uses_selected_executable_and_propagates_failure() -> anyhow::R
          "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\n",
      )?;
      std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(/*mode*/ 0o700))?;
@@ -928,7 +1348,7 @@ index d93069f..a6306c4 100644
 +        );
 +        assert!(!receipt.exists());
      }
--    std::fs::write(&executable, "#!/bin/sh\nexit 7\n")?;
+-    codex_utils_cargo_bin::write_executable(&executable, "#!/bin/sh\nexit 7\n")?;
 -    let error = run_update_action(
 -        UpdateAction::Daemon(DaemonUpdateSource::ThisCli),
 -        Some(&executable),
@@ -938,10 +1358,10 @@ index d93069f..a6306c4 100644
      Ok(())
  }
 diff --git a/codex-rs/cli/src/doctor.rs b/codex-rs/cli/src/doctor.rs
-index 3dc3d07..e8dad4a 100644
+index 613aabfa..7f1caf45 100644
 --- a/codex-rs/cli/src/doctor.rs
 +++ b/codex-rs/cli/src/doctor.rs
-@@ -1106,7 +1106,10 @@ fn config_check(config: &Config) -> DoctorCheck {
+@@ -1128,7 +1128,10 @@ fn config_check(config: &Config) -> DoctorCheck {
      details
          .push("configuration scope: invocation config, including cloud-managed policy".to_string());
      details.push("active thread overrides: not inspected".to_string());
@@ -953,7 +1373,7 @@ index 3dc3d07..e8dad4a 100644
      details.push(format!("cwd: {}", config.cwd.display()));
      details.push(format!(
          "model: {}",
-@@ -2093,7 +2096,7 @@ fn terminal_size_issues(inputs: &TerminalCheckInputs) -> Vec<DoctorIssue> {
+@@ -2152,7 +2155,7 @@ fn terminal_size_issues(inputs: &TerminalCheckInputs) -> Vec<DoctorIssue> {
  
  async fn state_check(config: &Config, command: &DoctorCommand) -> DoctorCheck {
      let mut details = Vec::new();
@@ -962,7 +1382,7 @@ index 3dc3d07..e8dad4a 100644
      path_readiness(&mut details, "log dir", &config.log_dir);
      path_readiness(&mut details, "sqlite home", config.sqlite_config().home());
  
-@@ -2493,14 +2496,14 @@ fn fallback_state_check() -> DoctorCheck {
+@@ -2624,14 +2627,14 @@ fn fallback_state_check() -> DoctorCheck {
              "state.paths",
              "state",
              CheckStatus::Ok,
@@ -981,7 +1401,7 @@ index 3dc3d07..e8dad4a 100644
          .detail(err.to_string()),
      }
 diff --git a/codex-rs/cli/src/doctor/background.rs b/codex-rs/cli/src/doctor/background.rs
-index b6d13de..9b186d2 100644
+index b6d13de0..9b186d24 100644
 --- a/codex-rs/cli/src/doctor/background.rs
 +++ b/codex-rs/cli/src/doctor/background.rs
 @@ -17,7 +17,7 @@ use super::CheckStatus;
@@ -994,7 +1414,7 @@ index b6d13de..9b186d2 100644
  const PID_FILE_NAME: &str = "app-server.pid";
  const UPDATE_PID_FILE_NAME: &str = "app-server-updater.pid";
 diff --git a/codex-rs/cli/src/doctor/disk.rs b/codex-rs/cli/src/doctor/disk.rs
-index 41da4d7..56321b3 100644
+index 41da4d7f..56321b34 100644
 --- a/codex-rs/cli/src/doctor/disk.rs
 +++ b/codex-rs/cli/src/doctor/disk.rs
 @@ -16,7 +16,7 @@ pub(super) fn check(config: Option<&Config>, cwd: &Path) -> DoctorCheck {
@@ -1019,7 +1439,7 @@ index 41da4d7..56321b3 100644
          let available = path
              .and_then(|path| path.ancestors().find(|ancestor| ancestor.is_dir()))
 diff --git a/codex-rs/cli/src/doctor/disk_tests.rs b/codex-rs/cli/src/doctor/disk_tests.rs
-index fa0a9e2..81ed0cf 100644
+index fa0a9e2d..81ed0cfe 100644
 --- a/codex-rs/cli/src/doctor/disk_tests.rs
 +++ b/codex-rs/cli/src/doctor/disk_tests.rs
 @@ -16,7 +16,7 @@ use super::check_with_paths;
@@ -1068,7 +1488,7 @@ index fa0a9e2..81ed0cf 100644
              ],
              "issues": issues,
 diff --git a/codex-rs/cli/src/doctor/output/detail.rs b/codex-rs/cli/src/doctor/output/detail.rs
-index bca2bae..23ce672 100644
+index d7e730c3..9c56e850 100644
 --- a/codex-rs/cli/src/doctor/output/detail.rs
 +++ b/codex-rs/cli/src/doctor/output/detail.rs
 @@ -403,7 +403,7 @@ fn config_details(parsed: &[ParsedDetail], options: HumanOutputOptions) -> Vec<H
@@ -1104,10 +1524,10 @@ index bca2bae..23ce672 100644
              "sqlite home",
              "state DB",
 diff --git a/codex-rs/cli/src/lib.rs b/codex-rs/cli/src/lib.rs
-index c008567..75f553a 100644
+index 4fc840f4..75e270fd 100644
 --- a/codex-rs/cli/src/lib.rs
 +++ b/codex-rs/cli/src/lib.rs
-@@ -61,7 +61,7 @@ pub struct SeatbeltCommand {
+@@ -67,7 +67,7 @@ pub struct SeatbeltCommand {
      )]
      pub permissions_profile: Option<String>,
  
@@ -1116,7 +1536,7 @@ index c008567..75f553a 100644
      #[arg(long = "profile", short = 'p')]
      pub config_profile: Option<ProfileV2Name>,
  
-@@ -117,7 +117,7 @@ pub struct LandlockCommand {
+@@ -127,7 +127,7 @@ pub struct LinuxSandboxCommand {
      )]
      pub permissions_profile: Option<String>,
  
@@ -1125,7 +1545,7 @@ index c008567..75f553a 100644
      #[arg(long = "profile", short = 'p')]
      pub config_profile: Option<ProfileV2Name>,
  
-@@ -160,7 +160,7 @@ pub struct WindowsCommand {
+@@ -170,7 +170,7 @@ pub struct WindowsCommand {
      )]
      pub permissions_profile: Option<String>,
  
@@ -1135,10 +1555,10 @@ index c008567..75f553a 100644
      pub config_profile: Option<ProfileV2Name>,
  
 diff --git a/codex-rs/cli/src/main.rs b/codex-rs/cli/src/main.rs
-index ec4ae46..7e8f038 100644
+index 3e4e5ef2..326c963d 100644
 --- a/codex-rs/cli/src/main.rs
 +++ b/codex-rs/cli/src/main.rs
-@@ -468,7 +468,7 @@ type HostSandboxArgs = UnsupportedSandboxArgs;
+@@ -486,7 +486,7 @@ type HostSandboxArgs = UnsupportedSandboxArgs;
  #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
  #[derive(Debug, Parser)]
  struct UnsupportedSandboxArgs {
@@ -1147,7 +1567,7 @@ index ec4ae46..7e8f038 100644
      #[arg(long = "profile", short = 'p')]
      pub config_profile: Option<ProfileV2Name>,
  
-@@ -767,11 +767,17 @@ fn handle_app_exit(
+@@ -785,11 +785,17 @@ fn handle_app_exit(
      Ok(())
  }
  
@@ -1165,7 +1585,7 @@ index ec4ae46..7e8f038 100644
      if let UpdateAction::Daemon(source) = action {
          let executable = cli_executable
              .ok_or_else(|| anyhow::anyhow!("Cannot locate the launching Codex CLI"))?;
-@@ -853,6 +859,10 @@ fn resolve_windows_update_command_from_path(
+@@ -873,6 +879,10 @@ fn resolve_windows_update_command_from_path(
  }
  
  fn run_update_command() -> anyhow::Result<()> {
@@ -1177,71 +1597,229 @@ index ec4ae46..7e8f038 100644
      {
          anyhow::bail!(
 diff --git a/codex-rs/cli/src/mcp_cmd.rs b/codex-rs/cli/src/mcp_cmd.rs
-index 8fda684..8bff798 100644
+index 40dfe4d4..6c8e89df 100644
 --- a/codex-rs/cli/src/mcp_cmd.rs
 +++ b/codex-rs/cli/src/mcp_cmd.rs
-@@ -306,7 +306,7 @@ async fn run_add(config_overrides: &CliConfigOverrides, add_args: AddArgs) -> Re
+@@ -504,7 +504,7 @@ async fn run_remove(config_overrides: &CliConfigOverrides, remove_args: RemoveAr
  
      validate_server_name(&name)?;
  
 -    let codex_home = find_codex_home().context("failed to resolve CODEX_HOME")?;
 +    let codex_home = find_codex_home().context("failed to resolve MESHAGENT_CODEX_HOME")?;
- 
-     let (transport, oauth_client_id, oauth_client_secret, client_registration, oauth_resource) =
-         match transport_args {
-@@ -512,7 +512,7 @@ async fn run_remove(config_overrides: &CliConfigOverrides, remove_args: RemoveAr
- 
-     validate_server_name(&name)?;
- 
--    let codex_home = find_codex_home().context("failed to resolve CODEX_HOME")?;
-+    let codex_home = find_codex_home().context("failed to resolve MESHAGENT_CODEX_HOME")?;
-     let mut servers = load_global_mcp_servers(&codex_home)
-         .await
-         .with_context(|| format!("failed to load MCP servers from {}", codex_home.display()))?;
-diff --git a/codex-rs/cli/src/plugin_cmd.rs b/codex-rs/cli/src/plugin_cmd.rs
-index d282452..02b6c65 100644
---- a/codex-rs/cli/src/plugin_cmd.rs
-+++ b/codex-rs/cli/src/plugin_cmd.rs
-@@ -731,7 +731,7 @@ struct PluginCommandContext {
- async fn load_plugin_command_context(
-     overrides: Vec<(String, toml::Value)>,
- ) -> Result<PluginCommandContext> {
--    let codex_home = find_codex_home().context("failed to resolve CODEX_HOME")?;
-+    let codex_home = find_codex_home().context("failed to resolve MESHAGENT_CODEX_HOME")?;
-     let config = Config::load_with_cli_overrides(overrides)
-         .await
-         .context("failed to load configuration")?;
+     let removed = ConfigEditsBuilder::new(&codex_home)
+         .remove_mcp_server(&name)
+         .apply_and_report_change()
+diff --git a/codex-rs/cli/src/mcp_cmd_tests.rs b/codex-rs/cli/src/mcp_cmd_tests.rs
+index 06a0d6c1..e4957110 100644
+--- a/codex-rs/cli/src/mcp_cmd_tests.rs
++++ b/codex-rs/cli/src/mcp_cmd_tests.rs
+@@ -84,7 +84,7 @@ async fn isolated_test_home(test_name: &str) -> anyhow::Result<Option<PathBuf>>
+             .args(["--exact", &test_name, "--nocapture"])
+             .kill_on_drop(true)
+             .env(CHILD, &test_name)
+-            .env("CODEX_HOME", home.path())
++            .env("MESHAGENT_CODEX_HOME", home.path())
+             .env("NO_PROXY", "127.0.0.1,localhost")
+             .env("no_proxy", "127.0.0.1,localhost")
+             .env_remove("OPENAI_API_KEY")
 diff --git a/codex-rs/cli/tests/app_server.rs b/codex-rs/cli/tests/app_server.rs
-index 7a55c4c..a51b52f 100644
+index 3fab9e05..96ad76f8 100644
 --- a/codex-rs/cli/tests/app_server.rs
 +++ b/codex-rs/cli/tests/app_server.rs
 @@ -9,7 +9,7 @@ use tempfile::TempDir;
  
  fn codex_command(codex_home: &Path) -> Result<assert_cmd::Command> {
      let mut cmd = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
--    cmd.env("CODEX_HOME", codex_home);
-+    cmd.env("MESHAGENT_CODEX_HOME", codex_home);
-     Ok(cmd)
- }
+-    cmd.env("CODEX_HOME", codex_home)
++    cmd.env("MESHAGENT_CODEX_HOME", codex_home)
+         .env_remove("CODEX_ACCESS_TOKEN")
+         .env_remove("CODEX_API_KEY")
+         .env_remove("OPENAI_API_KEY")
+@@ -314,7 +314,7 @@ async fn print_startup_config_is_independent_of_a_locked_history_database() -> R
+     let binary = codex_utils_cargo_bin::cargo_bin("codex")?;
+     let mut command = Command::new(&binary);
+     command
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env("CODEX_SQLITE_HOME", sqlite.path())
+         .env_remove("CODEX_ACCESS_TOKEN")
+         .env_remove("CODEX_API_KEY")
+diff --git a/codex-rs/cli/tests/app_server_daemon_windows.rs b/codex-rs/cli/tests/app_server_daemon_windows.rs
+index 5f955cd1..3bac6085 100644
+--- a/codex-rs/cli/tests/app_server_daemon_windows.rs
++++ b/codex-rs/cli/tests/app_server_daemon_windows.rs
+@@ -1,4 +1,4 @@
+-//! Exercises daemon installation from the Windows WinGet archive layout.
++//! Exercises the MeshAgent-managed daemon layout on Windows.
+ #![cfg(windows)]
  
-diff --git a/codex-rs/cli/tests/cloud_auth.rs b/codex-rs/cli/tests/cloud_auth.rs
-index 01e7eb8..9150755 100644
---- a/codex-rs/cli/tests/cloud_auth.rs
-+++ b/codex-rs/cli/tests/cloud_auth.rs
-@@ -36,7 +36,7 @@ async fn cloud_list_only_allows_trusted_credential_destinations() -> Result<()>
-         let mut command = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
-         command
-             .current_dir(codex_home.path())
--            .env("CODEX_HOME", codex_home.path())
-+            .env("MESHAGENT_CODEX_HOME", codex_home.path())
-             .env_remove("CODEX_ACCESS_TOKEN")
-             .env_remove("OPENAI_API_KEY")
-             .env_remove("CODEX_CLOUD_TASKS_MODE")
+ use anyhow::Result;
+@@ -6,116 +6,60 @@ use anyhow::ensure;
+ use codex_utils_cargo_bin::copy_executable;
+ use pretty_assertions::assert_eq;
+ use serde_json::Value;
+-use sha2::Digest;
+-use sha2::Sha256;
+ use std::process::Command;
+ 
+ #[test]
+-fn winget_package_starts_and_reselects_daemon() -> Result<()> {
++fn meshagent_package_starts_and_restarts_the_managed_daemon() -> Result<()> {
+     if codex_app_server_daemon::is_elevated()? {
+         eprintln!("requires a non-elevated Windows runner");
+         return Ok(());
+     }
++
+     let temp = tempfile::tempdir()?;
+     let home = temp.path().join("home");
+-    let package = temp.path().join("WinGet/Packages/OpenAI.Codex");
+-    let target = format!("{}-pc-windows-msvc", std::env::consts::ARCH);
+-    let entrypoint = format!("codex-{target}.exe");
+-    let codex = package.join(&entrypoint);
+-    for directory in ["bin", "codex-path", "codex-resources/voice"] {
+-        std::fs::create_dir_all(package.join(directory))?;
+-    }
+-    copy_executable(&codex_utils_cargo_bin::cargo_bin("codex")?, &codex)?;
+-    for helper in [
+-        "codex-code-mode-host.exe",
+-        "codex-path/rg.exe",
+-        "codex-resources/codex-command-runner.exe",
+-        "codex-resources/codex-windows-sandbox-setup.exe",
+-    ] {
+-        std::fs::write(package.join(helper), b"runtime fixture")?;
+-    }
+-    let mut metadata = serde_json::json!({
+-        "layoutVersion": 1, "version": env!("CARGO_PKG_VERSION"),
+-        "target": target, "entrypoint": entrypoint
+-    });
+-    let manifest_bytes = serde_json::to_vec(&metadata)?;
+-    std::fs::write(package.join("codex-package.json"), &manifest_bytes)?;
+-    let checksum = format!("{:x}", Sha256::digest(std::fs::read(&codex)?));
+-    let voice_bytes = serde_json::to_vec(&serde_json::json!({
+-        "sha256": { &entrypoint: checksum, "codex-resources/voice/runtime": "untouched" }
+-    }))?;
+-    std::fs::write(
+-        package.join("codex-resources/voice/manifest.json"),
+-        &voice_bytes,
+-    )?;
++    let current = home.join("packages/standalone/current");
++    std::fs::create_dir_all(&current)?;
++    std::fs::write(home.join("config.toml"), "model_provider = \"openai\"\n")?;
++    let codex = codex_utils_cargo_bin::cargo_bin("codex")?;
++    let managed = current.join("codex.exe");
++    copy_executable(&codex, &managed)?;
+ 
+-    let current = home.join("packages/app-server-daemon/current");
+-    // Drop before temp so assertion failures also release the managed executable.
++    let command = || {
++        let mut command = Command::new(&codex);
++        command
++            .env("MESHAGENT_CODEX_HOME", &home)
++            .args(["app-server", "daemon"]);
++        command
++    };
+     struct StopDaemon(Command);
+     impl Drop for StopDaemon {
+         fn drop(&mut self) {
+             let _ = self.0.output();
+         }
+     }
+-    let mut stop = Command::new(&codex);
+-    stop.env("CODEX_HOME", &home)
+-        .args(["app-server", "daemon", "stop"]);
++    let mut stop = command();
++    stop.arg("stop");
+     let mut daemon = StopDaemon(stop);
+-    for args in [
+-        vec!["start"],
+-        vec!["update", "--from-cli", "--yes"],
+-        vec!["update", "--from-cli", "--yes"],
+-    ] {
+-        let output = Command::new(&codex)
+-            .env("CODEX_HOME", &home)
+-            .args(["app-server", "daemon"])
+-            .args(&args)
+-            .output()?;
++
++    for (action, expected) in [("start", "started"), ("restart", "restarted")] {
++        let output = command().arg(action).output()?;
+         ensure!(
+             output.status.success(),
+-            "daemon {args:?} failed: {}",
++            "daemon {action} failed: {}",
+             String::from_utf8_lossy(&output.stderr)
+         );
++        let response: Value = serde_json::from_slice(&output.stdout)?;
++        assert_eq!(response["status"], expected);
+     }
+-    let selected_metadata: Value =
+-        serde_json::from_slice(&std::fs::read(current.join("codex-package.json"))?)?;
+-    metadata["entrypoint"] = "bin/codex.exe".into();
+-    assert_eq!(selected_metadata, metadata);
+-    let selected_voice: Value = serde_json::from_slice(&std::fs::read(
+-        current.join("codex-resources/voice/manifest.json"),
+-    )?)?;
+-    assert_eq!(
+-        selected_voice,
+-        serde_json::json!({
+-            "sha256": {
+-                "bin/codex.exe": checksum,
+-                "codex-resources/voice/runtime": "untouched"
+-            }
+-        })
+-    );
+-    assert_eq!(
+-        std::fs::read(current.join("bin/codex-code-mode-host.exe"))?,
+-        b"runtime fixture"
+-    );
+-    let selected = current.canonicalize()?;
+-    std::fs::remove_file(package.join("codex-code-mode-host.exe"))?;
+-    let invalid = Command::new(&codex)
+-        .env("CODEX_HOME", &home)
+-        .args(["app-server", "daemon", "update", "--from-cli", "--yes"])
+-        .output()?;
+-    ensure!(
+-        !invalid.status.success(),
+-        "an incomplete WinGet package was accepted"
+-    );
+-    assert_eq!(current.canonicalize()?, selected);
+-    assert_eq!(
+-        std::fs::read(package.join("codex-package.json"))?,
+-        manifest_bytes
+-    );
+-    assert_eq!(
+-        std::fs::read(package.join("codex-resources/voice/manifest.json"))?,
+-        voice_bytes
++
++    let output = command().args(["update", "--from-cli", "--yes"]).output()?;
++    assert!(!output.status.success());
++    assert!(
++        String::from_utf8_lossy(&output.stderr).contains("MeshAgent distribution tooling"),
++        "{}",
++        String::from_utf8_lossy(&output.stderr)
+     );
++    assert!(managed.is_file());
+     let stopped = daemon.0.output()?;
+     ensure!(
+         stopped.status.success(),
+diff --git a/codex-rs/cli/tests/app_server_proxy.rs b/codex-rs/cli/tests/app_server_proxy.rs
+index aa1f2c06..76846cb2 100644
+--- a/codex-rs/cli/tests/app_server_proxy.rs
++++ b/codex-rs/cli/tests/app_server_proxy.rs
+@@ -52,7 +52,7 @@ async fn pipes_stdin_and_stdout_through_socket() -> anyhow::Result<()> {
+         let output = Command::from(command)
+             .args(["app-server", "proxy", "--sock"])
+             .arg(&socket_path)
+-            .env("CODEX_HOME", dir.path())
++            .env("MESHAGENT_CODEX_HOME", dir.path())
+             .stdin(stdin)
+             .kill_on_drop(true)
+             .output()
 diff --git a/codex-rs/cli/tests/cloud_config.rs b/codex-rs/cli/tests/cloud_config.rs
-index 7007b2d..d3e7d06 100644
+index 902b3e18..7296a31d 100644
 --- a/codex-rs/cli/tests/cloud_config.rs
 +++ b/codex-rs/cli/tests/cloud_config.rs
-@@ -126,7 +126,7 @@ impl CloudManagedConfigFixture {
+@@ -134,7 +134,7 @@ impl CloudManagedConfigFixture {
          command
              .kill_on_drop(true)
              .current_dir(self.codex_home.path())
@@ -1250,8 +1828,30 @@ index 7007b2d..d3e7d06 100644
              .env("NO_PROXY", "127.0.0.1,localhost")
              .env("no_proxy", "127.0.0.1,localhost")
              .env_remove("CODEX_ACCESS_TOKEN")
+@@ -612,7 +612,7 @@ async fn startup_config_sign_out_reloads_policy_without_starting_runtime() -> Re
+         let baseline = successful_json(
+             fixture
+                 .command(&["app-server", "--print-startup-config"])?
+-                .env("CODEX_HOME", signed_out_home.path()),
++                .env("MESHAGENT_CODEX_HOME", signed_out_home.path()),
+         )
+         .await?;
+         let sqlite_home = TempDir::new()?;
+diff --git a/codex-rs/cli/tests/common/remote_exec.rs b/codex-rs/cli/tests/common/remote_exec.rs
+index e5242dd0..1045b2fb 100644
+--- a/codex-rs/cli/tests/common/remote_exec.rs
++++ b/codex-rs/cli/tests/common/remote_exec.rs
+@@ -109,7 +109,7 @@ impl RemoteExecFixture {
+     pub fn caller_command(&self) -> Command {
+         let mut command = Command::new(&self.codex);
+         command
+-            .env("CODEX_HOME", self.caller_home.path())
++            .env("MESHAGENT_CODEX_HOME", self.caller_home.path())
+             .current_dir(self.caller_home.path())
+             .kill_on_drop(true);
+         command
 diff --git a/codex-rs/cli/tests/debug_clear_memories.rs b/codex-rs/cli/tests/debug_clear_memories.rs
-index 5b44c97..acaf563 100644
+index 5b44c977..acaf5630 100644
 --- a/codex-rs/cli/tests/debug_clear_memories.rs
 +++ b/codex-rs/cli/tests/debug_clear_memories.rs
 @@ -8,7 +8,7 @@ use tempfile::TempDir;
@@ -1264,7 +1864,7 @@ index 5b44c97..acaf563 100644
  }
  
 diff --git a/codex-rs/cli/tests/debug_models.rs b/codex-rs/cli/tests/debug_models.rs
-index f927742..f9b0503 100644
+index f927742a..f9b05034 100644
 --- a/codex-rs/cli/tests/debug_models.rs
 +++ b/codex-rs/cli/tests/debug_models.rs
 @@ -5,7 +5,7 @@ use tempfile::TempDir;
@@ -1277,7 +1877,7 @@ index f927742..f9b0503 100644
  }
  
 diff --git a/codex-rs/cli/tests/delete.rs b/codex-rs/cli/tests/delete.rs
-index 854b87b..a3956f3 100644
+index 854b87b5..a3956f3c 100644
 --- a/codex-rs/cli/tests/delete.rs
 +++ b/codex-rs/cli/tests/delete.rs
 @@ -4,7 +4,7 @@ use predicates::prelude::*;
@@ -1290,10 +1890,19 @@ index 854b87b..a3956f3 100644
  
      cmd.assert()
 diff --git a/codex-rs/cli/tests/doctor_enterprise_network.rs b/codex-rs/cli/tests/doctor_enterprise_network.rs
-index 385e807..27dfdd2 100644
+index 018359f0..2c42fd3a 100644
 --- a/codex-rs/cli/tests/doctor_enterprise_network.rs
 +++ b/codex-rs/cli/tests/doctor_enterprise_network.rs
-@@ -84,7 +84,7 @@ trust_level = "trusted"
+@@ -47,7 +47,7 @@ fn local_command(home: &TempDir) -> Result<Command> {
+     let mut command = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+     command
+         .current_dir(home.path())
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env("NO_PROXY", "127.0.0.1,localhost")
+         .env("no_proxy", "127.0.0.1,localhost")
+         .stdin(Stdio::null());
+@@ -313,7 +313,7 @@ trust_level = "trusted"
  
          let output = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
              .current_dir(codex_home.path())
@@ -1302,7 +1911,7 @@ index 385e807..27dfdd2 100644
              .env("NO_PROXY", "127.0.0.1,localhost")
              .env("no_proxy", "127.0.0.1,localhost")
              .env_remove("CODEX_ACCESS_TOKEN")
-@@ -162,7 +162,7 @@ async fn invalid_custom_ca_falls_back_to_system_roots() -> Result<()> {
+@@ -391,7 +391,7 @@ async fn invalid_custom_ca_falls_back_to_system_roots() -> Result<()> {
          let mut command = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
          command
              .args(["doctor", "--json"])
@@ -1311,7 +1920,7 @@ index 385e807..27dfdd2 100644
              .env("CODEX_CA_CERTIFICATE", &certificate)
              .stdin(Stdio::null());
          if let Some(sandbox) = sandbox {
-@@ -225,7 +225,7 @@ fn doctor_reports_macos_system_proxy_configuration_and_policy() -> Result<()> {
+@@ -454,7 +454,7 @@ fn doctor_reports_macos_system_proxy_configuration_and_policy() -> Result<()> {
  fn doctor_report(codex_home: &Path) -> Result<Value> {
      let output = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
          .args(["doctor", "--json"])
@@ -1321,10 +1930,10 @@ index 385e807..27dfdd2 100644
          .output()
          .context("failed to run the doctor")?;
 diff --git a/codex-rs/cli/tests/exec_server.rs b/codex-rs/cli/tests/exec_server.rs
-index 75bb834..fbd749a 100644
+index 372f79ec..db730cdc 100644
 --- a/codex-rs/cli/tests/exec_server.rs
 +++ b/codex-rs/cli/tests/exec_server.rs
-@@ -55,7 +55,7 @@ use wiremock::matchers::path;
+@@ -63,7 +63,7 @@ use wiremock::matchers::path;
  
  fn codex_command(codex_home: &Path) -> Result<assert_cmd::Command> {
      let mut cmd = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
@@ -1333,16 +1942,61 @@ index 75bb834..fbd749a 100644
      Ok(cmd)
  }
  
-@@ -192,7 +192,7 @@ metrics_exporter = {{ otlp-http = {{ endpoint = "{collector_url}/v1/metrics", pr
- 
+@@ -112,7 +112,7 @@ async fn local_exec_server_projects_global_mxc_preference() -> Result<()> {
+     let cwd = url::Url::from_directory_path(home.path())
+         .map_err(|()| anyhow::anyhow!("could not convert home to file URL"))?;
+     let mut child = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .args([
+             "-c",
+             "features.prefer_mxc=true",
+@@ -371,7 +371,7 @@ async fn assert_pat_registry_reload(change: PatCredentialChange) -> Result<()> {
+     let mut command = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+     command
+         .current_dir(home.path())
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env_remove("CODEX_ACCESS_TOKEN")
+         .env("CODEX_AUTHAPI_BASE_URL", auth_server.uri())
+         .env_remove("CODEX_API_KEY")
+@@ -520,7 +520,7 @@ metrics_exporter = {{ otlp-http = {{ endpoint = "{collector_url}/v1/metrics", pr
      let mut command = tokio::process::Command::new(executable);
      command
+         .current_dir(codex_home.path())
 -        .env("CODEX_HOME", codex_home.path())
 +        .env("MESHAGENT_CODEX_HOME", codex_home.path())
          .env("CODEX_API_KEY", "test-api-key")
+         .env_remove("CODEX_ACCESS_TOKEN")
          .env(
-             codex_exec_server::CODEX_EXEC_SERVER_EXIT_ON_STDIN_CLOSE_ENV_VAR,
-@@ -430,7 +430,7 @@ metrics_exporter = {{ otlp-http = {{ endpoint = "{base_url}/v1/metrics", protoco
+@@ -726,7 +726,7 @@ async fn forward_rejects_stdin_credentials_on_opposite_sides_of_subcommand() ->
+     let rotating = "--executor-credential-stdin";
+     for (before, after) in [(bearer, rotating), (rotating, bearer)] {
+         let mut child = tokio::process::Command::new(&codex)
+-            .env("CODEX_HOME", home.path())
++            .env("MESHAGENT_CODEX_HOME", home.path())
+             .arg("exec-server")
+             .args(remote)
+             .args([before, "forward", "--connect", "ws://127.0.0.1:8765"])
+@@ -819,7 +819,7 @@ metrics_exporter = {{ otlp-http = {{ endpoint = "{}/v1/metrics", protocol = "jso
+     )?;
+     let mut command = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+     command
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env_remove(codex_exec_server::CODEX_EXEC_SERVER_EXIT_ON_STDIN_CLOSE_ENV_VAR)
+         .env("CODEX_API_KEY", "general-api-key")
+         .env("OPENAI_API_KEY", "general-openai-key")
+@@ -995,7 +995,7 @@ async fn remote_exec_server_scoped_credentials_never_fall_back_for_another_envir
+     )?;
+     let mut command = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+     let mut child = command
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env("CODEX_API_KEY", "general-api-key")
+         .env("CODEX_ACCESS_TOKEN", "general-agent-identity")
+         .env("NO_PROXY", "127.0.0.1,localhost")
+@@ -1124,7 +1124,7 @@ metrics_exporter = {{ otlp-http = {{ endpoint = "{base_url}/v1/metrics", protoco
      let subprocess = async move {
          let mut command = tokio::process::Command::new(codex_bin);
          command
@@ -1351,7 +2005,7 @@ index 75bb834..fbd749a 100644
              .env("NO_PROXY", "127.0.0.1,localhost")
              .env("no_proxy", "127.0.0.1,localhost")
              .args(["exec-server", "--listen", "stdio"])
-@@ -560,7 +560,7 @@ async fn send_json_line(
+@@ -1254,7 +1254,7 @@ async fn send_json_line(
  fn local_exec_server_exits_successfully_on_sigterm() -> Result<()> {
      let codex_home = TempDir::new()?;
      let mut child = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
@@ -1360,8 +2014,30 @@ index 75bb834..fbd749a 100644
          .args(["exec-server", "--listen", "ws://127.0.0.1:0"])
          .stdout(Stdio::piped())
          .spawn()?;
+diff --git a/codex-rs/cli/tests/exec_server/auth_refresh_tests.rs b/codex-rs/cli/tests/exec_server/auth_refresh_tests.rs
+index 832876c9..89358a68 100644
+--- a/codex-rs/cli/tests/exec_server/auth_refresh_tests.rs
++++ b/codex-rs/cli/tests/exec_server/auth_refresh_tests.rs
+@@ -45,7 +45,7 @@ async fn executor_startup_rejects_agent_identity_before_cloud_config() -> Result
+     let mut command = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+     command
+         .current_dir(home.path())
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env_remove("CODEX_API_KEY")
+         .env_remove("OPENAI_API_KEY")
+         .env_remove("CODEX_ACCESS_TOKEN")
+@@ -124,7 +124,7 @@ async fn noise_executor_refreshes_on_401_and_reloads_rotated_credentials() -> Re
+         .await;
+     let mut child = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+         .current_dir(home.path())
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env_remove("CODEX_API_KEY")
+         .env_remove("OPENAI_API_KEY")
+         .env_remove("CODEX_ACCESS_TOKEN")
 diff --git a/codex-rs/cli/tests/execpolicy.rs b/codex-rs/cli/tests/execpolicy.rs
-index 30b5999..f9208fd 100644
+index 30b5999c..f9208fdd 100644
 --- a/codex-rs/cli/tests/execpolicy.rs
 +++ b/codex-rs/cli/tests/execpolicy.rs
 @@ -25,7 +25,7 @@ prefix_rule(
@@ -1383,7 +2059,7 @@ index 30b5999..f9208fd 100644
              "execpolicy",
              "check",
 diff --git a/codex-rs/cli/tests/features.rs b/codex-rs/cli/tests/features.rs
-index 4beebb0..8fbf6e9 100644
+index ffc89868..29de7d5b 100644
 --- a/codex-rs/cli/tests/features.rs
 +++ b/codex-rs/cli/tests/features.rs
 @@ -21,7 +21,7 @@ use wiremock::matchers::path;
@@ -1396,7 +2072,7 @@ index 4beebb0..8fbf6e9 100644
  }
  
 diff --git a/codex-rs/cli/tests/login.rs b/codex-rs/cli/tests/login.rs
-index f631057..5bd589d 100644
+index db6761b5..bc58e436 100644
 --- a/codex-rs/cli/tests/login.rs
 +++ b/codex-rs/cli/tests/login.rs
 @@ -29,7 +29,7 @@ use wiremock::matchers::path;
@@ -1409,7 +2085,7 @@ index f631057..5bd589d 100644
  }
  
 diff --git a/codex-rs/cli/tests/marketplace_add.rs b/codex-rs/cli/tests/marketplace_add.rs
-index 0439846..955af1e 100644
+index a2001d70..7b8e5458 100644
 --- a/codex-rs/cli/tests/marketplace_add.rs
 +++ b/codex-rs/cli/tests/marketplace_add.rs
 @@ -10,7 +10,7 @@ use tempfile::TempDir;
@@ -1422,7 +2098,7 @@ index 0439846..955af1e 100644
  }
  
 diff --git a/codex-rs/cli/tests/marketplace_remove.rs b/codex-rs/cli/tests/marketplace_remove.rs
-index dbad3c3..c4a7b53 100644
+index dbad3c38..c4a7b53b 100644
 --- a/codex-rs/cli/tests/marketplace_remove.rs
 +++ b/codex-rs/cli/tests/marketplace_remove.rs
 @@ -11,7 +11,7 @@ use tempfile::TempDir;
@@ -1435,7 +2111,7 @@ index dbad3c3..c4a7b53 100644
  }
  
 diff --git a/codex-rs/cli/tests/marketplace_upgrade.rs b/codex-rs/cli/tests/marketplace_upgrade.rs
-index bfc21b2..0017875 100644
+index e6279e76..7a774bf0 100644
 --- a/codex-rs/cli/tests/marketplace_upgrade.rs
 +++ b/codex-rs/cli/tests/marketplace_upgrade.rs
 @@ -9,7 +9,7 @@ use tempfile::TempDir;
@@ -1448,10 +2124,10 @@ index bfc21b2..0017875 100644
  }
  
 diff --git a/codex-rs/cli/tests/mcp_add_remove.rs b/codex-rs/cli/tests/mcp_add_remove.rs
-index 80d0c11..b208503 100644
+index 16bb2c45..9a491839 100644
 --- a/codex-rs/cli/tests/mcp_add_remove.rs
 +++ b/codex-rs/cli/tests/mcp_add_remove.rs
-@@ -14,7 +14,7 @@ use wiremock::matchers::path;
+@@ -16,7 +16,7 @@ use wiremock::matchers::path;
  
  fn codex_command(codex_home: &Path) -> Result<assert_cmd::Command> {
      let mut cmd = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
@@ -1461,10 +2137,10 @@ index 80d0c11..b208503 100644
  }
  
 diff --git a/codex-rs/cli/tests/mcp_list.rs b/codex-rs/cli/tests/mcp_list.rs
-index 175ff03..0aa1a3f 100644
+index a2c5716e..0014546e 100644
 --- a/codex-rs/cli/tests/mcp_list.rs
 +++ b/codex-rs/cli/tests/mcp_list.rs
-@@ -30,7 +30,7 @@ use wiremock::matchers::path;
+@@ -31,7 +31,7 @@ use wiremock::matchers::path;
  
  fn codex_command(codex_home: &Path) -> Result<assert_cmd::Command> {
      let mut cmd = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
@@ -1473,11 +2149,60 @@ index 175ff03..0aa1a3f 100644
      Ok(cmd)
  }
  
+diff --git a/codex-rs/cli/tests/migrate_nfs_db.rs b/codex-rs/cli/tests/migrate_nfs_db.rs
+index d0778808..b6129d89 100644
+--- a/codex-rs/cli/tests/migrate_nfs_db.rs
++++ b/codex-rs/cli/tests/migrate_nfs_db.rs
+@@ -15,7 +15,7 @@ async fn migration_requires_consent_and_preserves_shared_database_mode() -> Resu
+     let sqlite = SqliteConfig::new_for_testing(home.path().to_path_buf().try_into()?);
+     let mut empty = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+     let empty = empty
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env(codex_state::SQLITE_HOME_ENV, home.path())
+         .arg("migrate-nfs-db")
+         .write_stdin("y\n")
+@@ -38,7 +38,7 @@ async fn migration_requires_consent_and_preserves_shared_database_mode() -> Resu
+     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(/*mode*/ 0o600))?;
+     let mut command = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+     let declined = command
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env(codex_state::SQLITE_HOME_ENV, home.path())
+         .arg("migrate-nfs-db")
+         .write_stdin("n\n")
+@@ -60,7 +60,7 @@ async fn migration_requires_consent_and_preserves_shared_database_mode() -> Resu
+ 
+     let mut command = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+     command
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env(codex_state::SQLITE_HOME_ENV, home.path())
+         .arg("migrate-nfs-db")
+         .write_stdin("n\n")
+@@ -74,7 +74,7 @@ async fn migration_requires_consent_and_preserves_shared_database_mode() -> Resu
+     std::fs::write(sqlite.logs_db_path(), b"corrupt SQLite database")?;
+     let mut partial = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+     let partial = partial
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env(codex_state::SQLITE_HOME_ENV, home.path())
+         .arg("migrate-nfs-db")
+         .write_stdin("y\n")
+@@ -101,7 +101,7 @@ async fn migration_requires_consent_and_preserves_shared_database_mode() -> Resu
+ 
+     let mut command = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+     command
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .env(codex_state::SQLITE_HOME_ENV, home.path())
+         .arg("migrate-nfs-db")
+         .write_stdin("y\n")
 diff --git a/codex-rs/cli/tests/plugin_cli.rs b/codex-rs/cli/tests/plugin_cli.rs
-index b1c3168..2317152 100644
+index bf223911..513e8262 100644
 --- a/codex-rs/cli/tests/plugin_cli.rs
 +++ b/codex-rs/cli/tests/plugin_cli.rs
-@@ -42,7 +42,7 @@ fn marketplace_list_row(marketplace_name: &str, root: &Path) -> String {
+@@ -45,7 +45,7 @@ fn marketplace_list_row(marketplace_name: &str, root: &Path) -> String {
  
  fn codex_command(codex_home: &Path) -> Result<assert_cmd::Command> {
      let mut cmd = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
@@ -1486,7 +2211,16 @@ index b1c3168..2317152 100644
      cmd.env("HOME", codex_home);
      Ok(cmd)
  }
-@@ -1234,7 +1234,7 @@ impl RemoteMarketplaceFixture {
+@@ -675,7 +675,7 @@ async fn assert_plugin_list_succeeds_when_stdout_closes_early(args: &[&str]) ->
+     assert!(complete.get_output().stdout.len() > 1024 * 1024);
+ 
+     let mut child = Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+-        .env("CODEX_HOME", codex_home.path())
++        .env("MESHAGENT_CODEX_HOME", codex_home.path())
+         .env("HOME", codex_home.path())
+         .current_dir(codex_home.path())
+         .args(["plugin", "list", "--marketplace", "debug"])
+@@ -1295,7 +1295,7 @@ impl RemoteMarketplaceFixture {
      async fn run(&self, args: &[&str]) -> Result<Output> {
          Ok(Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
              .current_dir(self.home.path())
@@ -1496,10 +2230,19 @@ index b1c3168..2317152 100644
              .env_remove("OPENAI_API_KEY")
              .env_remove("CODEX_API_KEY")
 diff --git a/codex-rs/cli/tests/queue.rs b/codex-rs/cli/tests/queue.rs
-index 4275ed7..497b224 100644
+index bbf4612a..0bd04380 100644
 --- a/codex-rs/cli/tests/queue.rs
 +++ b/codex-rs/cli/tests/queue.rs
-@@ -179,7 +179,7 @@ async fn run_remote_queue_command(response: QueueResponse) -> Result<(Output, Va
+@@ -208,7 +208,7 @@ fn queue_rejects_unsupported_options() -> Result<()> {
+         ("--remote unix:// queue -C .", "`--cd` with `--remote`"),
+     ] {
+         let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+-            .env("CODEX_HOME", codex_home.path())
++            .env("MESHAGENT_CODEX_HOME", codex_home.path())
+             .args(args.split_whitespace())
+             .args(["--thread", THREAD_ID, "--message", "do the thing"])
+             .output()?;
+@@ -252,7 +252,7 @@ async fn run_remote_queue_command(response: QueueResponse) -> Result<(Output, Va
          ]
      };
      let output = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
@@ -1507,8 +2250,44 @@ index 4275ed7..497b224 100644
 +        .env("MESHAGENT_CODEX_HOME", codex_home.path())
          .env("CODEX_REMOTE_TOKEN", "test-token")
          .args(remote_args)
-         .args(["--thread", THREAD_ID, "--message", "do the thing"])
-@@ -214,7 +214,7 @@ async fn queue_rejects_local_daemon_that_does_not_support_queueing() -> Result<(
+         .args(resume.then_some("--resume"))
+@@ -378,7 +378,7 @@ async fn exec_keeps_saved_approval_settings_for_local_and_remote() -> Result<()>
+         bodies.push(done.clone());
+         let mock = responses::mount_sse_sequence(&model, bodies).await;
+         let output = Command::new(&codex)
+-            .env("CODEX_HOME", home.path())
++            .env("MESHAGENT_CODEX_HOME", home.path())
+             .current_dir(home.path())
+             .arg("exec")
+             .args(args)
+@@ -538,7 +538,7 @@ async fn remote_session_commands_with_workload_identity_use_server_auth() -> Res
+     let output = timeout(
+         Duration::from_secs(30),
+         Command::new(&codex)
+-            .env("CODEX_HOME", codex_home.path())
++            .env("MESHAGENT_CODEX_HOME", codex_home.path())
+             .env(OPENAI_FEDERATION_RULE_ID_ENV_VAR, "rule-test")
+             .env(
+                 OPENAI_IDENTITY_TOKEN_FILE_ENV_VAR,
+@@ -664,7 +664,7 @@ async fn remote_session_commands_with_workload_identity_use_server_auth() -> Res
+     let remote_command = || {
+         let mut command = Command::new(&codex);
+         command
+-            .env("CODEX_HOME", caller_home.path())
++            .env("MESHAGENT_CODEX_HOME", caller_home.path())
+             .current_dir(caller_home.path())
+             .env(OPENAI_FEDERATION_RULE_ID_ENV_VAR, "rule-test")
+             .env(
+@@ -886,7 +886,7 @@ fn remote_session_commands_validate_config() -> Result<()> {
+             let codex_home = TempDir::new()?;
+             std::fs::write(codex_home.path().join(config_file), config)?;
+             let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+-                .env("CODEX_HOME", codex_home.path())
++                .env("MESHAGENT_CODEX_HOME", codex_home.path())
+                 .current_dir(codex_home.path())
+                 .args(args)
+                 .args(["--remote", "ws://127.0.0.1:1"])
+@@ -929,7 +929,7 @@ async fn queue_rejects_local_daemon_that_does_not_support_queueing() -> Result<(
      });
  
      let output = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
@@ -1517,7 +2296,7 @@ index 4275ed7..497b224 100644
          .args(["queue", "--thread", THREAD_ID, "--message", "do the thing"])
          .output()
          .await?;
-@@ -248,7 +248,7 @@ async fn queue_rejects_overrides_that_bypass_local_daemon() -> Result<()> {
+@@ -963,7 +963,7 @@ async fn queue_rejects_overrides_that_bypass_local_daemon() -> Result<()> {
      });
  
      let output = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
@@ -1525,12 +2304,38 @@ index 4275ed7..497b224 100644
 +        .env("MESHAGENT_CODEX_HOME", codex_home.path())
          .args([
              "queue",
-             "-c",
+             "-C",
+diff --git a/codex-rs/cli/tests/remote_exec.rs b/codex-rs/cli/tests/remote_exec.rs
+index 01806a0e..a356e781 100644
+--- a/codex-rs/cli/tests/remote_exec.rs
++++ b/codex-rs/cli/tests/remote_exec.rs
+@@ -224,7 +224,7 @@ fn remote_exec_rejects_invalid_or_unrelated_overrides_before_connecting() -> Res
+         ),
+     ] {
+         let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+-            .env("CODEX_HOME", home.path())
++            .env("MESHAGENT_CODEX_HOME", home.path())
+             .args([
+                 "exec",
+                 "--remote",
+diff --git a/codex-rs/cli/tests/rollout_trace.rs b/codex-rs/cli/tests/rollout_trace.rs
+index 9b290a2b..0f6b2a99 100644
+--- a/codex-rs/cli/tests/rollout_trace.rs
++++ b/codex-rs/cli/tests/rollout_trace.rs
+@@ -336,7 +336,7 @@ async fn reduce_with_recording_binary(
+     bundle: &Path,
+ ) -> Result<RolloutTrace> {
+     let reduced = tokio::process::Command::new(codex)
+-        .env("CODEX_HOME", home)
++        .env("MESHAGENT_CODEX_HOME", home)
+         .args(["debug", "trace-reduce"])
+         .arg(bundle)
+         .output()
 diff --git a/codex-rs/cli/tests/sandbox_cloud_config.rs b/codex-rs/cli/tests/sandbox_cloud_config.rs
-index 56379d0..f8e7c41 100644
+index 30207ed0..2eb83ef3 100644
 --- a/codex-rs/cli/tests/sandbox_cloud_config.rs
 +++ b/codex-rs/cli/tests/sandbox_cloud_config.rs
-@@ -102,7 +102,7 @@ async fn sandbox_fetches_and_enforces_cloud_managed_permission_profile() -> Resu
+@@ -137,7 +137,7 @@ async fn run_cloud_sandbox(args: &[&str], bundle: Value) -> Result<Option<TempDi
      let chatgpt_base_url_override = format!("chatgpt_base_url=\"{chatgpt_base_url}\"");
      let output = Command::new(&codex)
          .current_dir(codex_home.path())
@@ -1540,29 +2345,85 @@ index 56379d0..f8e7c41 100644
          .env("no_proxy", "127.0.0.1,localhost")
          .env_remove("CODEX_ACCESS_TOKEN")
 diff --git a/codex-rs/cli/tests/sandbox_network_proxy.rs b/codex-rs/cli/tests/sandbox_network_proxy.rs
-index 21747c3..709e0fa 100644
+index 6e18bb32..eab5720d 100644
 --- a/codex-rs/cli/tests/sandbox_network_proxy.rs
 +++ b/codex-rs/cli/tests/sandbox_network_proxy.rs
-@@ -34,7 +34,7 @@ mode = "full"
+@@ -63,7 +63,7 @@ mode = "full"
  
-     let url = format!("http://127.0.0.2:{port}/");
+     let url = format!("http://{LOOPBACK}:{port}/");
      let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
 -        .env("CODEX_HOME", codex_home.path())
 +        .env("MESHAGENT_CODEX_HOME", codex_home.path())
          .args([
              "sandbox",
              "--permission-profile",
-@@ -139,7 +139,7 @@ allow_local_binding = false
+@@ -136,7 +136,7 @@ allow_local_binding = false
  
-     let url = format!("http://127.0.0.2:{port}/");
-     let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+     let url = format!("http://{LOOPBACK}:{port}/");
+     let output = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
 -        .env("CODEX_HOME", codex_home.path())
 +        .env("MESHAGENT_CODEX_HOME", codex_home.path())
          .args([
              "sandbox",
              "--permission-profile",
+diff --git a/codex-rs/cli/tests/sandbox_uninstall.rs b/codex-rs/cli/tests/sandbox_uninstall.rs
+index 4fceef87..f440a622 100644
+--- a/codex-rs/cli/tests/sandbox_uninstall.rs
++++ b/codex-rs/cli/tests/sandbox_uninstall.rs
+@@ -14,14 +14,14 @@ fn uninstall_help_and_invalid_arguments_preserve_user_data() -> Result<()> {
+ 
+     let mut command = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+     command
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .args(["sandbox", "uninstall", "--help"])
+         .assert()
+         .success();
+ 
+     let mut command = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?);
+     command
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .args(["sandbox", "uninstall", "unexpected"])
+         .assert()
+         .failure()
+diff --git a/codex-rs/cli/tests/shared_sandbox_launcher.rs b/codex-rs/cli/tests/shared_sandbox_launcher.rs
+index bacd92e9..f7de69f8 100644
+--- a/codex-rs/cli/tests/shared_sandbox_launcher.rs
++++ b/codex-rs/cli/tests/shared_sandbox_launcher.rs
+@@ -51,7 +51,7 @@ fn sandbox_available() -> Result<bool> {
+     )?;
+     let probe = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+         .args(["sandbox", "--", "/usr/bin/true"])
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .output()?;
+     let stderr = String::from_utf8_lossy(&probe.stderr);
+     if !probe.status.success()
+@@ -76,7 +76,7 @@ fn spawn_launcher(home: &TempDir, stdin: Stdio, stdout: Stdio) -> Result<Child>
+     )?;
+     Ok(Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+         .arg("--codex-run-as-sandbox-launcher")
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .stdin(stdin)
+         .stdout(stdout)
+         .stderr(Stdio::inherit())
+diff --git a/codex-rs/cli/tests/statsig_startup.rs b/codex-rs/cli/tests/statsig_startup.rs
+index 6fb2b83b..6bc7c08f 100644
+--- a/codex-rs/cli/tests/statsig_startup.rs
++++ b/codex-rs/cli/tests/statsig_startup.rs
+@@ -170,7 +170,7 @@ async fn harness_startup_requests_statsig_evaluations() -> Result<()> {
+                 .mount_as_scoped(&server)
+                 .await;
+ 
+-            command.env("CODEX_HOME", &cwd);
++            command.env("MESHAGENT_CODEX_HOME", &cwd);
+             if tui {
+                 command.env("TERM", "xterm-256color");
+             }
 diff --git a/codex-rs/cli/tests/update.rs b/codex-rs/cli/tests/update.rs
-index cf1742c..76d6225 100644
+index cf1742cd..76d62257 100644
 --- a/codex-rs/cli/tests/update.rs
 +++ b/codex-rs/cli/tests/update.rs
 @@ -5,11 +5,10 @@ use tempfile::TempDir;
@@ -1589,11 +2450,59 @@ index cf1742c..76d6225 100644
  
      Ok(())
  }
+diff --git a/codex-rs/config/src/codex_home_symlink.rs b/codex-rs/config/src/codex_home_symlink.rs
+index bf544f49..ec1c26d0 100644
+--- a/codex-rs/config/src/codex_home_symlink.rs
++++ b/codex-rs/config/src/codex_home_symlink.rs
+@@ -20,7 +20,7 @@ pub fn allowed_symlinked_codex_home(
+     }
+ 
+     // Preserve a configured alias only when lexical normalization did not change its target.
+-    let alias = std::env::var_os("CODEX_HOME")
++    let alias = std::env::var_os("MESHAGENT_CODEX_HOME")
+         .filter(|path| !path.is_empty())
+         .and_then(|path| AbsolutePathBuf::from_absolute_path(path).ok())
+         .filter(|path| path.canonicalize().ok().as_ref() == Some(codex_home));
+diff --git a/codex-rs/core/tests/common/exec_server.rs b/codex-rs/core/tests/common/exec_server.rs
+index 58c75fa2..a45c18a9 100644
+--- a/codex-rs/core/tests/common/exec_server.rs
++++ b/codex-rs/core/tests/common/exec_server.rs
+@@ -63,7 +63,7 @@ impl ExecServerProcess {
+     async fn start_command(mut command: Command, codex_home: TempDir) -> Result<Self> {
+         let mut child = command
+             .args(["exec-server", "--listen", "ws://127.0.0.1:0"])
+-            .env("CODEX_HOME", codex_home.path())
++            .env("MESHAGENT_CODEX_HOME", codex_home.path())
+             .stdin(Stdio::null())
+             .stdout(Stdio::piped())
+             .stderr(Stdio::inherit())
+diff --git a/codex-rs/core/tests/suite/hooks_executor.rs b/codex-rs/core/tests/suite/hooks_executor.rs
+index 042751b5..7544c9fc 100644
+--- a/codex-rs/core/tests/suite/hooks_executor.rs
++++ b/codex-rs/core/tests/suite/hooks_executor.rs
+@@ -290,7 +290,7 @@ async fn mcp_hooks_preserve_ownership_with_same_named_servers() -> Result<()> {
+             codex_utils_cargo_bin::cargo_bin("codex")?,
+         ))
+         .args(["exec-server", "--listen", "ws://127.0.0.1:0"])
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .stdin(Stdio::null())
+         .stdout(Stdio::piped())
+         .kill_on_drop(true)
 diff --git a/codex-rs/core/tests/suite/mcp_oauth_refresh_tests.rs b/codex-rs/core/tests/suite/mcp_oauth_refresh_tests.rs
-index 6ecfde4..0b07614 100644
+index d5a879b8..b0ae3ec2 100644
 --- a/codex-rs/core/tests/suite/mcp_oauth_refresh_tests.rs
 +++ b/codex-rs/core/tests/suite/mcp_oauth_refresh_tests.rs
-@@ -167,7 +167,7 @@ async fn oauth_mode_refresh_replaces_the_live_connection(
+@@ -76,7 +76,7 @@ async fn rejected_refresh_requires_reauthentication_after_runtime_rebuild() -> a
+     }))?;
+     let credential_name = server_config.oauth_credential_name(server_name);
+     let home = Arc::new(tempfile::tempdir()?);
+-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", home.path().as_os_str());
++    let _codex_home_guard = EnvVarGuard::set("MESHAGENT_CODEX_HOME", home.path().as_os_str());
+     write_fallback_oauth_tokens(
+         credential_name.as_ref(),
+         &server_url,
+@@ -285,7 +285,7 @@ async fn oauth_mode_refresh_replaces_the_live_connection(
          "environment_id": DEFAULT_MCP_SERVER_ENVIRONMENT_ID,
      }))?;
      let home = Arc::new(tempfile::tempdir()?);
@@ -1602,8 +2511,140 @@ index 6ecfde4..0b07614 100644
      write_fallback_oauth_tokens(
          server_config.oauth_credential_name(server_name).as_ref(),
          &server_url,
+diff --git a/codex-rs/core/tests/suite/mcp_sandbox_tests.rs b/codex-rs/core/tests/suite/mcp_sandbox_tests.rs
+index 0bfb500a..60ae9b85 100644
+--- a/codex-rs/core/tests/suite/mcp_sandbox_tests.rs
++++ b/codex-rs/core/tests/suite/mcp_sandbox_tests.rs
+@@ -189,7 +189,7 @@ impl Respond for SandboxMcpServer {
+                 let mut command = background_command(&self.codex);
+                 command
+                     .current_dir(&self.cwd)
+-                    .env("CODEX_HOME", &self.codex_home)
++                    .env("MESHAGENT_CODEX_HOME", &self.codex_home)
+                     .env_remove("CODEX_ACCESS_TOKEN")
+                     .env_remove("OPENAI_API_KEY")
+                     .env("CODEX_TEST_WRITE_PATH", target_path)
+diff --git a/codex-rs/core/tests/suite/mcp_storage_telemetry_tests.rs b/codex-rs/core/tests/suite/mcp_storage_telemetry_tests.rs
+index 0358aa88..7fb78c8e 100644
+--- a/codex-rs/core/tests/suite/mcp_storage_telemetry_tests.rs
++++ b/codex-rs/core/tests/suite/mcp_storage_telemetry_tests.rs
+@@ -64,7 +64,7 @@ async fn recovery_without_a_snapshot_keeps_each_threads_originator() -> Result<(
+         let output = tokio::process::Command::new(std::env::current_exe()?)
+             .args(["--exact", "suite::rmcp_client::storage_telemetry_tests::recovery_without_a_snapshot_keeps_each_threads_originator", "--nocapture"])
+             .env("CODEX_MCP_TELEMETRY_TEST_CHILD", "1")
+-            .env("CODEX_HOME", home.path())
++            .env("MESHAGENT_CODEX_HOME", home.path())
+             .output().await?;
+         assert!(
+             output.status.success(),
+diff --git a/codex-rs/core/tests/suite/scenarios_multi_environment_mcp.rs b/codex-rs/core/tests/suite/scenarios_multi_environment_mcp.rs
+index f3ad9dc8..5e3fb58b 100644
+--- a/codex-rs/core/tests/suite/scenarios_multi_environment_mcp.rs
++++ b/codex-rs/core/tests/suite/scenarios_multi_environment_mcp.rs
+@@ -193,7 +193,7 @@ async fn same_named_executor_mcps_keep_calls_and_approvals_separate() -> Result<
+             codex_utils_cargo_bin::cargo_bin("codex")?,
+         ))
+         .args(["exec-server", "--listen", "ws://127.0.0.1:0"])
+-        .env("CODEX_HOME", home.path())
++        .env("MESHAGENT_CODEX_HOME", home.path())
+         .stdin(Stdio::null())
+         .stdout(Stdio::piped())
+         .kill_on_drop(true)
+diff --git a/codex-rs/core/tests/windows_sandbox.rs b/codex-rs/core/tests/windows_sandbox.rs
+index 3cb741e5..4b4337b0 100644
+--- a/codex-rs/core/tests/windows_sandbox.rs
++++ b/codex-rs/core/tests/windows_sandbox.rs
+@@ -425,7 +425,7 @@ async fn windows_elevated_temp_only_core_and_direct_spawn_enforce_carveouts() ->
+ {
+     let _account_guard = WindowsSandboxAccountTestGuard::acquire()?;
+     let codex_home = codex_home_for_windows_sandbox_test("windows-temp-only-child-codex-home")?;
+-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
++    let _codex_home_guard = EnvVarGuard::set("MESHAGENT_CODEX_HOME", codex_home.path().as_os_str());
+     stage_windows_sandbox_helpers()?;
+     let fixture = TempDir::new()?;
+     let root = dunce::canonicalize(fixture.path())?;
+@@ -874,7 +874,7 @@ async fn windows_elevated_powershell_preserves_relative_paths() -> anyhow::Resul
+     let codex_home = codex_home_for_windows_sandbox_test(
+         "windows-elevated-powershell-relative-paths-codex-home",
+     )?;
+-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
++    let _codex_home_guard = EnvVarGuard::set("MESHAGENT_CODEX_HOME", codex_home.path().as_os_str());
+     stage_windows_sandbox_helpers()?;
+     // The refresh caller must own the helper directory after provisioning protects its DACL.
+     std::fs::create_dir_all(codex_windows_sandbox::sandbox_bin_dir(codex_home.path()))?;
+@@ -1273,7 +1273,7 @@ async fn windows_elevated_approved_git_pull_preserves_deny_read() -> anyhow::Res
+ 
+     let _account_guard = WindowsSandboxAccountTestGuard::acquire()?;
+     let codex_home = codex_home_for_windows_sandbox_test("windows-elevated-git-pull-deny-read")?;
+-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
++    let _codex_home_guard = EnvVarGuard::set("MESHAGENT_CODEX_HOME", codex_home.path().as_os_str());
+     stage_windows_sandbox_helpers()?;
+     let home = dunce::canonicalize(codex_home.path())?.abs();
+     let builder = test_codex()
+diff --git a/codex-rs/core/tests/windows_sandbox/repository_skills_tests.rs b/codex-rs/core/tests/windows_sandbox/repository_skills_tests.rs
+index ddc8aa98..9f817fea 100644
+--- a/codex-rs/core/tests/windows_sandbox/repository_skills_tests.rs
++++ b/codex-rs/core/tests/windows_sandbox/repository_skills_tests.rs
+@@ -17,7 +17,7 @@ use std::sync::Arc;
+ async fn windows_elevated_repository_skills_enforce_cached_read_denials() -> anyhow::Result<()> {
+     let _account_guard = WindowsSandboxAccountTestGuard::acquire()?;
+     let codex_home = codex_home_for_windows_sandbox_test("windows-repository-skills-codex-home")?;
+-    let _codex_home_guard = EnvVarGuard::set("CODEX_HOME", codex_home.path().as_os_str());
++    let _codex_home_guard = EnvVarGuard::set("MESHAGENT_CODEX_HOME", codex_home.path().as_os_str());
+     stage_windows_sandbox_helpers()?;
+ 
+     const PRIVATE_BODY: &str = "WINDOWS_DENIED_SKILL_INSTRUCTIONS";
+diff --git a/codex-rs/exec/src/cli.rs b/codex-rs/exec/src/cli.rs
+index 6c347e54..2baad2d1 100644
+--- a/codex-rs/exec/src/cli.rs
++++ b/codex-rs/exec/src/cli.rs
+@@ -72,7 +72,7 @@ pub struct Cli {
+     #[arg(long = "ephemeral", global = true, default_value_t = false)]
+     pub ephemeral: bool,
+ 
+-    /// Do not load `$CODEX_HOME/config.toml`; auth still uses `CODEX_HOME`.
++    /// Do not load `$MESHAGENT_CODEX_HOME/config.toml`; auth still uses `MESHAGENT_CODEX_HOME`.
+     #[arg(long = "ignore-user-config", global = true, default_value_t = false)]
+     pub ignore_user_config: bool,
+ 
+diff --git a/codex-rs/mxc-sandbox/src/lib.rs b/codex-rs/mxc-sandbox/src/lib.rs
+index 4e03ce9f..a9b45014 100644
+--- a/codex-rs/mxc-sandbox/src/lib.rs
++++ b/codex-rs/mxc-sandbox/src/lib.rs
+@@ -94,13 +94,15 @@ pub fn create_command_args(args: CreateMxcCommandArgsParams<'_>) -> Result<Vec<S
+         },
+         env,
+     )?;
+-    // The workload environment can omit or override the host's CODEX_HOME.
++    // The workload environment can omit or override the host's MESHAGENT_CODEX_HOME.
+     #[cfg(windows)]
+-    let codex_home = match std::env::var("CODEX_HOME").as_deref() {
++    let codex_home = match std::env::var("MESHAGENT_CODEX_HOME").as_deref() {
+         Ok(home) if !home.is_empty() => std::fs::canonicalize(home)
+             .ok()
+             .filter(|home| home.is_dir()),
+-        _ => AbsolutePathBufGuard::home_directory().map(|home| home.join(".codex")),
++        _ => {
++            AbsolutePathBufGuard::home_directory().map(|home| home.join(".meshagent").join("codex"))
++        }
+     }
+     .and_then(|home| AbsolutePathBuf::from_absolute_path(home).ok());
+     #[cfg(not(windows))]
+diff --git a/codex-rs/rmcp-client/tests/streamable_http_recovery/telemetry_tests.rs b/codex-rs/rmcp-client/tests/streamable_http_recovery/telemetry_tests.rs
+index 3794ef68..eb9174fd 100644
+--- a/codex-rs/rmcp-client/tests/streamable_http_recovery/telemetry_tests.rs
++++ b/codex-rs/rmcp-client/tests/streamable_http_recovery/telemetry_tests.rs
+@@ -34,7 +34,7 @@ async fn recovery_retains_originator_without_initial_credentials() -> anyhow::Re
+                 "--nocapture",
+             ])
+             .env("CODEX_MCP_RECOVERY_TELEMETRY_TEST_CHILD", "1")
+-            .env("CODEX_HOME", home.path())
++            .env("MESHAGENT_CODEX_HOME", home.path())
+             .output()
+             .await?;
+         assert!(
 diff --git a/codex-rs/test-binary-support/lib.rs b/codex-rs/test-binary-support/lib.rs
-index 4adefbc..d8ec4c7 100644
+index 4adefbc7..d8ec4c7b 100644
 --- a/codex-rs/test-binary-support/lib.rs
 +++ b/codex-rs/test-binary-support/lib.rs
 @@ -48,10 +48,10 @@ where
@@ -1633,20 +2674,20 @@ index 4adefbc..d8ec4c7 100644
              }
  
 diff --git a/codex-rs/tui/src/app/daemon_menu.rs b/codex-rs/tui/src/app/daemon_menu.rs
-index bf9934d..0a5b809 100644
+index ea8dd1da..04bf0ca2 100644
 --- a/codex-rs/tui/src/app/daemon_menu.rs
 +++ b/codex-rs/tui/src/app/daemon_menu.rs
-@@ -42,7 +42,7 @@ impl App {
+@@ -65,7 +65,7 @@ impl App {
          } else if self.daemon_cli_executable.is_none() {
              Some("Run the Codex CLI to manage the daemon from this menu.")
          } else {
 -            None
 +            Some("MeshAgent Codex updates are managed by MeshAgent distribution tooling.")
          };
-         if let Some(guidance) = unavailable {
-             header.push(Line::from(guidance.dim()));
+         let updates_allowed = policy_error.is_none();
+         if let Some(error) = policy_error {
 diff --git a/codex-rs/tui/src/app/daemon_menu_tests.rs b/codex-rs/tui/src/app/daemon_menu_tests.rs
-index 0928bf3..c720377 100644
+index f8f58f65..366069e1 100644
 --- a/codex-rs/tui/src/app/daemon_menu_tests.rs
 +++ b/codex-rs/tui/src/app/daemon_menu_tests.rs
 @@ -63,6 +63,7 @@ async fn daemon_version_notice_preserves_manual_update_guidance() {
@@ -1657,9 +2698,9 @@ index 0928bf3..c720377 100644
  async fn daemon_menu_is_read_only_and_confirmation_can_cancel_or_handoff() {
      let mut app = make_test_app().await;
      let (chat, _, mut rx, _) = make_chatwidget_manual_with_sender().await;
-@@ -225,3 +226,28 @@ async fn unavailable_daemon_menu_offers_guidance_without_update_actions() {
-     assert!(rx.try_recv().is_err());
-     assert_eq!(app.pending_update_action, None);
+@@ -335,3 +336,28 @@ async fn managed_policy_removes_daemon_update_actions() {
+         render_bottom_popup(&app.chat_widget, /*width*/ 80)
+     );
  }
 +
 +#[tokio::test]
@@ -1675,7 +2716,7 @@ index 0928bf3..c720377 100644
 +            socket_path: AbsolutePathBuf::relative_to_current_dir("codex.sock").expect("socket"),
 +        },
 +    };
-+    app.open_daemon_menu();
++    app.open_daemon_menu(/*policy_error*/ None);
 +    insta::assert_snapshot!(
 +        "enterprise_daemon_menu",
 +        render_bottom_popup(&app.chat_widget, /*width*/ 80)
@@ -1686,12 +2727,24 @@ index 0928bf3..c720377 100644
 +    assert!(rx.try_recv().is_err());
 +    assert_eq!(app.pending_update_action, None);
 +}
+diff --git a/codex-rs/tui/src/app/snapshots/codex_tui__app__daemon_menu__tests__daemon_updates_disabled.snap b/codex-rs/tui/src/app/snapshots/codex_tui__app__daemon_menu__tests__daemon_updates_disabled.snap
+index 4b26222a..d6db749a 100644
+--- a/codex-rs/tui/src/app/snapshots/codex_tui__app__daemon_menu__tests__daemon_updates_disabled.snap
++++ b/codex-rs/tui/src/app/snapshots/codex_tui__app__daemon_menu__tests__daemon_updates_disabled.snap
+@@ -6,6 +6,7 @@ expression: "render_bottom_popup(&app.chat_widget, 80)"
+   Not connected to the local background server.
+   Daemon updates are disabled by managed policy (features.daemon_updates =
+   false).
++  MeshAgent Codex updates are managed by MeshAgent distribution tooling.
+ 
+ 
+ ›    Restart background server
 diff --git a/codex-rs/tui/src/app/snapshots/codex_tui__app__daemon_menu__tests__enterprise_daemon_menu.snap b/codex-rs/tui/src/app/snapshots/codex_tui__app__daemon_menu__tests__enterprise_daemon_menu.snap
 new file mode 100644
-index 0000000..c76ec8f
+index 00000000..c89f90cb
 --- /dev/null
 +++ b/codex-rs/tui/src/app/snapshots/codex_tui__app__daemon_menu__tests__enterprise_daemon_menu.snap
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,14 @@
 +---
 +source: tui/src/app/daemon_menu_tests.rs
 +expression: "render_bottom_popup(&app.chat_widget, 80)"
@@ -1703,33 +2756,11 @@ index 0000000..c76ec8f
 +
 +›    Install latest public stable
 +     Use this CLI build
++     Restart background server
 +
 +  enter select · esc back
-diff --git a/codex-rs/tui/src/lib.rs b/codex-rs/tui/src/lib.rs
-index 2697cba..84c64d4 100644
---- a/codex-rs/tui/src/lib.rs
-+++ b/codex-rs/tui/src/lib.rs
-@@ -448,7 +448,8 @@ fn websocket_url_supports_auth_token(parsed: &Url) -> bool {
- pub fn resolve_remote_addr(addr: &str) -> color_eyre::Result<RemoteAppServerEndpoint> {
-     if let Some(socket_path) = addr.strip_prefix("unix://") {
-         let socket_path = if socket_path.is_empty() {
--            let codex_home = find_codex_home().wrap_err("failed to resolve CODEX_HOME")?;
-+            let codex_home =
-+                find_codex_home().wrap_err("failed to resolve MESHAGENT_CODEX_HOME")?;
-             codex_app_server_client::app_server_control_socket_path(&codex_home)
-                 .map_err(color_eyre::Report::new)?
-         } else {
-@@ -2960,7 +2961,7 @@ requires_openai_auth = {requires_openai_auth}
- 
-     #[test]
-     fn resolve_remote_addr_accepts_default_socket() -> color_eyre::Result<()> {
--        let codex_home = find_codex_home().wrap_err("failed to resolve CODEX_HOME")?;
-+        let codex_home = find_codex_home().wrap_err("failed to resolve MESHAGENT_CODEX_HOME")?;
-         assert_eq!(
-             resolve_remote_addr("unix://")?,
-             RemoteAppServerEndpoint::UnixSocket {
 diff --git a/codex-rs/tui/src/render/highlight.rs b/codex-rs/tui/src/render/highlight.rs
-index 41b1d23..086cf4a 100644
+index 0dd0bbc3..218975f8 100644
 --- a/codex-rs/tui/src/render/highlight.rs
 +++ b/codex-rs/tui/src/render/highlight.rs
 @@ -10,7 +10,7 @@
@@ -1777,7 +2808,7 @@ index 41b1d23..086cf4a 100644
          .get()
          .and_then(|codex_home| codex_home.as_deref());
      resolve_theme_with_override(name, codex_home)
-@@ -382,7 +382,7 @@ pub(crate) fn foreground_style_for_scopes_with_theme(
+@@ -399,7 +399,7 @@ pub(crate) fn foreground_color_for_scopes(
  pub(crate) fn configured_theme_name() -> String {
      // Explicit user override?
      if let Some(Some(name)) = THEME_OVERRIDE.get() {
@@ -1786,7 +2817,7 @@ index 41b1d23..086cf4a 100644
          if resolve_theme_by_name(name, home).is_some() {
              return name.clone();
          }
-@@ -410,7 +410,7 @@ pub(crate) fn resolve_theme_by_name(name: &str, codex_home: Option<&Path>) -> Op
+@@ -427,7 +427,7 @@ pub(crate) fn resolve_theme_by_name(name: &str, codex_home: Option<&Path>) -> Op
  }
  
  /// A theme available in the picker, either bundled or loaded from a custom
@@ -1796,26 +2827,23 @@ index 41b1d23..086cf4a 100644
      /// Kebab-case identifier used for config persistence and theme resolution.
      pub name: String,
 diff --git a/codex-rs/tui/src/startup_draft_tests.rs b/codex-rs/tui/src/startup_draft_tests.rs
-index baaa0eb..693c693 100644
+index 2cc35497..f0c3d2ff 100644
 --- a/codex-rs/tui/src/startup_draft_tests.rs
 +++ b/codex-rs/tui/src/startup_draft_tests.rs
-@@ -763,7 +763,10 @@ async fn startup_draft_waits_for_onboarding_before_accepting_input() {
-                 codex_home.path(),
-                 Ok(system_config_path),
-                 || Ok(false),
--                |name| (name == "CODEX_HOME").then(|| codex_home.path().as_os_str().to_os_string()),
-+                |name| {
-+                    (name == "MESHAGENT_CODEX_HOME")
-+                        .then(|| codex_home.path().as_os_str().to_os_string())
-+                },
-             )
-         {
-             StartupDraftInitialScreen::Onboarding
+@@ -971,7 +971,7 @@ async fn startup_draft_waits_for_onboarding_before_accepting_input() {
+         codex_home.path(),
+         Ok(system_config_path),
+         || Ok(false),
+-        |name| (name == "CODEX_HOME").then(|| codex_home.path().as_os_str().to_os_string()),
++        |name| (name == "MESHAGENT_CODEX_HOME").then(|| codex_home.path().as_os_str().to_os_string()),
+     ) {
+         StartupDraftInitialScreen::Onboarding
+     } else {
 diff --git a/codex-rs/tui/src/startup_preflight_tests.rs b/codex-rs/tui/src/startup_preflight_tests.rs
-index 726277c..0c7f731 100644
+index bce6108f..ee352717 100644
 --- a/codex-rs/tui/src/startup_preflight_tests.rs
 +++ b/codex-rs/tui/src/startup_preflight_tests.rs
-@@ -48,7 +48,7 @@ fn startup_delays_composer_for_homes_without_authentication_state() -> std::io::
+@@ -47,7 +47,7 @@ fn startup_delays_composer_for_homes_without_authentication_state() -> std::io::
          &codex_home,
          Ok(system_config_path.clone()),
          || Ok(false),
@@ -1824,7 +2852,7 @@ index 726277c..0c7f731 100644
      ));
      assert!(!should_delay_startup_composer_for_first_login(
          &codex_home,
-@@ -86,14 +86,14 @@ fn startup_delays_composer_for_homes_without_authentication_state() -> std::io::
+@@ -85,14 +85,14 @@ fn startup_delays_composer_for_homes_without_authentication_state() -> std::io::
          &codex_home,
          Ok(system_config_path.clone()),
          || Ok(false),
@@ -1841,7 +2869,7 @@ index 726277c..0c7f731 100644
              codex_login::CODEX_ACCESS_TOKEN_ENV_VAR => Some("access-token".into()),
              _ => None,
          },
-@@ -111,7 +111,7 @@ fn startup_delays_composer_for_homes_without_authentication_state() -> std::io::
+@@ -110,7 +110,7 @@ fn startup_delays_composer_for_homes_without_authentication_state() -> std::io::
          std::fs::remove_file(state_path)?;
      }
  
@@ -1850,7 +2878,7 @@ index 726277c..0c7f731 100644
      std::fs::create_dir(&daemon_directory)?;
      assert!(should_delay_startup_composer_for_first_login(
          &codex_home,
-@@ -119,14 +119,14 @@ fn startup_delays_composer_for_homes_without_authentication_state() -> std::io::
+@@ -118,14 +118,14 @@ fn startup_delays_composer_for_homes_without_authentication_state() -> std::io::
          || Ok(false),
          |_| None,
      ));
@@ -1867,7 +2895,7 @@ index 726277c..0c7f731 100644
      std::fs::remove_dir(daemon_directory)?;
  
      let additional_temporary_state = codex_home.join("tmp").join("other");
-@@ -168,7 +168,7 @@ fn startup_keeps_composer_when_home_state_cannot_be_confirmed() -> std::io::Resu
+@@ -167,7 +167,7 @@ fn startup_keeps_composer_when_home_state_cannot_be_confirmed() -> std::io::Resu
      {
          let system_config_path =
              AbsolutePathBuf::from_absolute_path(temporary_directory.path().join("system.toml"))?;
@@ -1877,29 +2905,20 @@ index 726277c..0c7f731 100644
          assert!(!should_delay_startup_composer_for_first_login(
              &codex_home,
 diff --git a/codex-rs/tui/tests/suite/focus_palette.rs b/codex-rs/tui/tests/suite/focus_palette.rs
-index 5336163..307dea3 100644
+index dd9d321e..dbea2b35 100644
 --- a/codex-rs/tui/tests/suite/focus_palette.rs
 +++ b/codex-rs/tui/tests/suite/focus_palette.rs
-@@ -208,7 +208,7 @@ fn default_owned_screen_entry_paints_before_sync_ends_and_exit_clears_inline_dra
-     first_frame.process(&terminal.output[..end]);
-     let first_contents = first_frame.screen().contents();
-     ensure!(
--        first_contents.contains("OpenAI Codex")
-+        first_contents.contains("MeshAgent Codex")
-             && first_contents.contains("Ask Codex to do anything"),
-         "owned-screen synchronization ended before its first complete loading frame:\n{first_contents}"
-     );
-@@ -365,7 +365,7 @@ impl PtyCodex {
-             .env("TERM_PROGRAM", "kitty")
-             .env_remove("TERM_PROGRAM_VERSION")
+@@ -521,7 +521,7 @@ impl PtyCodex {
+             .env_remove(codex_protocol::shell_environment::OPENAI_FEDERATION_RULE_ID_ENV_VAR)
+             .env_remove(codex_protocol::shell_environment::OPENAI_IDENTITY_TOKEN_FILE_ENV_VAR)
              .env("OPENAI_API_KEY", "focus-palette-test")
 -            .env("CODEX_HOME", codex_home.path())
 +            .env("MESHAGENT_CODEX_HOME", codex_home.path())
              .stdin(stdin)
              .stdout(stdout)
-             .stderr(slave)
+             .stderr(slave.try_clone()?)
 diff --git a/codex-rs/tui/tests/suite/resize_reflow.rs b/codex-rs/tui/tests/suite/resize_reflow.rs
-index 2738c8a..b1cee6c 100644
+index 2738c8a8..b1cee6c6 100644
 --- a/codex-rs/tui/tests/suite/resize_reflow.rs
 +++ b/codex-rs/tui/tests/suite/resize_reflow.rs
 @@ -55,7 +55,10 @@ async fn tmux_split_preserves_fresh_session_composer_row_after_resize_reflow() -
@@ -1950,8 +2969,34 @@ index 2738c8a..b1cee6c 100644
              .arg("OPENAI_API_KEY=dummy")
              .arg(codex)
              .arg("-c")
+diff --git a/codex-rs/tui/tests/suite/unix_daemon.rs b/codex-rs/tui/tests/suite/unix_daemon.rs
+index 14bce09c..e9e64d2b 100644
+--- a/codex-rs/tui/tests/suite/unix_daemon.rs
++++ b/codex-rs/tui/tests/suite/unix_daemon.rs
+@@ -12,7 +12,7 @@ pub(super) async fn start(home: &Path, extra_args: &[&str]) -> Result<(Child, St
+     let mut daemon = tokio::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+         .args(["app-server", "--listen", "unix://"])
+         .args(extra_args)
+-        .env("CODEX_HOME", home)
++        .env("MESHAGENT_CODEX_HOME", home)
+         .stdin(Stdio::null())
+         .stdout(Stdio::null())
+         .stderr(Stdio::inherit())
+diff --git a/codex-rs/utils/cli/src/shared_options.rs b/codex-rs/utils/cli/src/shared_options.rs
+index c4df2fff..7213255b 100644
+--- a/codex-rs/utils/cli/src/shared_options.rs
++++ b/codex-rs/utils/cli/src/shared_options.rs
+@@ -35,7 +35,7 @@ pub struct SharedCliOptions {
+     #[arg(long = "local-provider")]
+     pub oss_provider: Option<String>,
+ 
+-    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config.
++    /// Layer $MESHAGENT_CODEX_HOME/<name>.config.toml on top of the base user config.
+     #[arg(long = "profile", short = 'p')]
+     pub config_profile_v2: Option<ProfileV2Name>,
+ 
 diff --git a/codex-rs/utils/home-dir/src/lib.rs b/codex-rs/utils/home-dir/src/lib.rs
-index dfc7498..1d9e7dd 100644
+index dfc74984..1d9e7dd5 100644
 --- a/codex-rs/utils/home-dir/src/lib.rs
 +++ b/codex-rs/utils/home-dir/src/lib.rs
 @@ -3,47 +3,49 @@ use dirs::home_dir;
@@ -2065,10 +3110,10 @@ index dfc7498..1d9e7dd 100644
          expected.push(".meshagent");
          expected.push("codex");
 diff --git a/codex-rs/windows-sandbox-rs/src/setup_provisioning.rs b/codex-rs/windows-sandbox-rs/src/setup_provisioning.rs
-index f60b1d9..d482de1 100644
+index 74b398ab..4b312129 100644
 --- a/codex-rs/windows-sandbox-rs/src/setup_provisioning.rs
 +++ b/codex-rs/windows-sandbox-rs/src/setup_provisioning.rs
-@@ -477,7 +477,7 @@ pub fn main() -> Result<()> {
+@@ -529,7 +529,7 @@ pub fn main() -> Result<()> {
      let ret = real_main(&mut setup_mode);
      if let Err(e) = &ret {
          // Best-effort: log unexpected top-level errors.

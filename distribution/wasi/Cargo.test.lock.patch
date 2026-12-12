@@ -1,0 +1,37 @@
+--- a/codex-rs/Cargo.lock
++++ b/codex-rs/Cargo.lock
+@@ -8,5 +8,6 @@
+  "predicates",
+  "predicates-core",
+  "predicates-tree",
++ "tokio",
+  "wait-timeout",
+ ]
+--- a/codex-rs/Cargo.lock
++++ b/codex-rs/Cargo.lock
+@@ -12934,6 +12934,7 @@
+  "libc",
+  "once_cell",
+  "socket2 0.6.3",
++ "tokio",
+  "tracing",
+  "windows-sys 0.61.2",
+ ]
+--- a/codex-rs/Cargo.lock
++++ b/codex-rs/Cargo.lock
+@@ -12949,6 +12949,7 @@
+  "libc",
+  "log",
+  "socket2 0.6.3",
++ "tokio",
+  "windows-sys 0.61.2",
+ ]
+ 
+@@ -13995,6 +13996,7 @@
+  "rtc-shared",
+  "sansio",
+  "socket2 0.6.3",
++ "tokio",
+ ]
+ 
+ [[package]]

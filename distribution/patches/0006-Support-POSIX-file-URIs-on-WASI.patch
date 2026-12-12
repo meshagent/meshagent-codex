@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Thu, 10 Dec 2026 16:44:31 -0800
+Subject: [PATCH] Support POSIX file URIs on WASI
+
+Use POSIX file paths on WASI and avoid the URL library lossy conversion.
+Round-trip opaque path bytes so callers can validate the original path.
+
+---
+ codex-rs/utils/path-uri/src/api_path_string_tests.rs |  2 +-
+ codex-rs/utils/path-uri/src/lib.rs                   | 19 +++++++++++++++++--
+ codex-rs/utils/path-uri/src/tests.rs                 | 12 +++++++++++-
+ 3 files changed, 29 insertions(+), 4 deletions(-)
+
+diff --git a/codex-rs/utils/path-uri/src/api_path_string_tests.rs b/codex-rs/utils/path-uri/src/api_path_string_tests.rs
+index b115a90..4b155be 100644
+--- a/codex-rs/utils/path-uri/src/api_path_string_tests.rs
++++ b/codex-rs/utils/path-uri/src/api_path_string_tests.rs
+@@ -597,7 +597,7 @@ fn from_path_preserves_foreign_absolute_path_for_uri_conversion() {
+ 
+ #[test]
+ fn renders_an_absolute_path_using_the_host_convention() {
+-    #[cfg(unix)]
++    #[cfg(any(unix, target_os = "wasi"))]
+     let native_path = "/workspace/a file.rs";
+     #[cfg(windows)]
+     let native_path = r"C:\workspace\a file.rs";
+diff --git a/codex-rs/utils/path-uri/src/lib.rs b/codex-rs/utils/path-uri/src/lib.rs
+index a443d6c..def3ea0 100644
+--- a/codex-rs/utils/path-uri/src/lib.rs
++++ b/codex-rs/utils/path-uri/src/lib.rs
+@@ -117,7 +117,15 @@ impl PathUri {
+     /// The encoded null reserves a URI namespace that cannot collide with a
+     /// real path on Unix or Windows.
+     pub fn from_abs_path(path: &AbsolutePathBuf) -> Self {
+-        if let Ok(url) = Url::from_file_path(path.as_path())
++        #[cfg(not(target_os = "wasi"))]
++        let url = Url::from_file_path(path.as_path()).ok();
++        #[cfg(target_os = "wasi")]
++        let url = path.as_path().to_str().and_then(|_| {
++            // The URL crate uses lossy path conversion on WASI. Preserve
++            // non-UTF-8 input in the opaque form instead of renaming it.
++            Url::from_file_path(path.as_path()).ok()
++        });
++        if let Some(url) = url
+             && let Ok(uri) = Self::try_from(url)
+             && uri.0.host_str() != Some("")
+             && uri.infer_path_convention() == Some(PathConvention::native())
+@@ -130,6 +138,8 @@ impl PathUri {
+             use std::os::unix::ffi::OsStrExt;
+             path.as_path().as_os_str().as_bytes().to_vec()
+         };
++        #[cfg(target_os = "wasi")]
++        let path_bytes = path.as_path().as_os_str().as_encoded_bytes().to_vec();
+         #[cfg(windows)]
+         let path_bytes = {
+             use std::os::windows::ffi::OsStrExt;
+@@ -580,6 +590,11 @@ impl PathUri {
+                     path_bytes,
+                 )))
+             };
++            #[cfg(target_os = "wasi")]
++            let decoded_path = {
++                use std::os::wasi::ffi::OsStringExt;
++                Some(PathBuf::from(std::ffi::OsString::from_vec(path_bytes)))
++            };
+             #[cfg(windows)]
+             let decoded_path = {
+                 use std::os::windows::ffi::OsStringExt;
+@@ -1006,7 +1021,7 @@ impl PathConvention {
+     }
+ 
+     /// Returns the path convention used by the current process.
+-    #[cfg(unix)]
++    #[cfg(any(unix, target_os = "wasi"))]
+     pub const fn native() -> Self {
+         Self::Posix
+     }
+diff --git a/codex-rs/utils/path-uri/src/tests.rs b/codex-rs/utils/path-uri/src/tests.rs
+index 82cc508..c4ec8c3 100644
+--- a/codex-rs/utils/path-uri/src/tests.rs
++++ b/codex-rs/utils/path-uri/src/tests.rs
+@@ -58,7 +58,7 @@ fn file_uri_round_trips_an_absolute_path() {
+ 
+ #[test]
+ fn non_native_uri_io_conversion_is_invalid_input() {
+-    #[cfg(unix)]
++    #[cfg(any(unix, target_os = "wasi"))]
+     let uris = ["file://server/share/file.txt", "file:///C:/workspace"];
+     #[cfg(windows)]
+     let uris = ["file:///usr/local/file.txt"];
+@@ -79,6 +79,16 @@ fn non_native_uri_io_conversion_is_invalid_input() {
+     }
+ }
+ 
++#[cfg(target_os = "wasi")]
++#[test]
++fn wasi_opaque_file_uri_round_trips_an_ambiguous_posix_path() {
++    let path = AbsolutePathBuf::from_absolute_path(PathBuf::from("/C:/café.txt")).unwrap();
++    let uri = PathUri::from_abs_path(&path);
++
++    assert!(uri.opaque_fallback_bytes().is_some());
++    assert_eq!(uri.to_abs_path().unwrap(), path);
++}
++
+ #[test]
+ fn windows_uri_native_conversion_rejects_encoded_separators() {
+     for uri in [

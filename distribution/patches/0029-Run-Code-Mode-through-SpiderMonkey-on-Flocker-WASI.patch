@@ -1,0 +1,767 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MeshAgent Codex Build <codex-build@meshagent.com>
+Date: Fri, 11 Dec 2026 13:57:00 -0800
+Subject: [PATCH] Run Code Mode through SpiderMonkey on Flocker WASI
+
+Preserve the process-owned Code Mode service and run each WASI JavaScript
+cell in a separately cancellable component. Resolve the guest helper
+from the installed CLI invocation.
+
+---
+diff --git a/codex-rs/code-mode-host/src/main.rs b/codex-rs/code-mode-host/src/main.rs
+index b28b0c7..7fa9963 100644
+--- a/codex-rs/code-mode-host/src/main.rs
++++ b/codex-rs/code-mode-host/src/main.rs
+@@ -91,7 +91,10 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
+ fn main() -> anyhow::Result<()> {
+     let cli = Cli::parse();
+     if cli.codex_ui_plugin_process {
++        #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+         return codex_code_mode_runtime::run_ui_sandbox().map_err(Into::into);
++        #[cfg(all(target_os = "wasi", target_env = "p1"))]
++        anyhow::bail!("Code Mode UI plugins require the native host");
+     }
+     run(cli)
+ }
+diff --git a/codex-rs/code-mode-runtime/Cargo.toml b/codex-rs/code-mode-runtime/Cargo.toml
+index f1fed30..e55b994 100644
+--- a/codex-rs/code-mode-runtime/Cargo.toml
++++ b/codex-rs/code-mode-runtime/Cargo.toml
+@@ -15,12 +15,10 @@ workspace = true
+ [dependencies]
+ base64 = { workspace = true }
+ codex-code-mode-protocol = { workspace = true }
+-codex-plugin-host = { workspace = true }
+ codex-protocol = { workspace = true }
+ codex-utils-audio = { workspace = true }
+ codex-utils-output-truncation = { workspace = true }
+ codex-utils-string = { workspace = true }
+-deno_core_icudata = { workspace = true }
+ futures = { workspace = true, features = ["executor", "std"] }
+ opentelemetry = { workspace = true }
+ serde = { workspace = true, features = ["derive"] }
+@@ -29,8 +27,15 @@ serde_with = { workspace = true, features = ["macros"] }
+ tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+ tokio-util = { workspace = true, features = ["codec", "compat", "rt"] }
+ tracing = { workspace = true }
++
++[target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies]
++codex-plugin-host = { workspace = true }
++deno_core_icudata = { workspace = true }
+ v8 = { workspace = true, features = ["v8_enable_sandbox"] }
+ 
++[target.'cfg(all(target_os = "wasi", target_env = "p1"))'.dependencies]
++tokio = { workspace = true, features = ["io-util", "process"] }
++
+ [dev-dependencies]
+ pretty_assertions = { workspace = true }
+ tokio = { workspace = true, features = ["test-util"] }
+diff --git a/codex-rs/code-mode-runtime/src/cell_actor/callbacks.rs b/codex-rs/code-mode-runtime/src/cell_actor/callbacks.rs
+index 08f7cba..cee6f3a 100644
+--- a/codex-rs/code-mode-runtime/src/cell_actor/callbacks.rs
++++ b/codex-rs/code-mode-runtime/src/cell_actor/callbacks.rs
+@@ -10,6 +10,7 @@ use super::CellHost;
+ use super::CellToolCall;
+ use crate::TaskFailureHandler;
+ use crate::runtime::RuntimeCommand;
++use crate::runtime::RuntimeCommandSender;
+ 
+ #[derive(Clone, Copy)]
+ pub(super) enum CallbackCompletion {
+@@ -45,7 +46,7 @@ pub(super) fn spawn_tool<H: CellHost>(
+     tasks: &mut JoinSet<()>,
+     host: Arc<H>,
+     invocation: CellToolCall,
+-    runtime_tx: std::sync::mpsc::Sender<RuntimeCommand>,
++    runtime_tx: RuntimeCommandSender,
+     cancellation_token: CancellationToken,
+     task_failure_handler: Option<TaskFailureHandler>,
+ ) {
+diff --git a/codex-rs/code-mode-runtime/src/cell_actor/mod.rs b/codex-rs/code-mode-runtime/src/cell_actor/mod.rs
+index 85b9ce2..2d25242 100644
+--- a/codex-rs/code-mode-runtime/src/cell_actor/mod.rs
++++ b/codex-rs/code-mode-runtime/src/cell_actor/mod.rs
+@@ -32,9 +32,12 @@ use crate::TaskFailureHandler;
+ use crate::output::OutputCollector;
+ use crate::runtime::PendingRuntimeMode;
+ use crate::runtime::RuntimeCommand;
++use crate::runtime::RuntimeCommandSender;
+ use crate::runtime::RuntimeControlCommand;
++use crate::runtime::RuntimeControlSender;
+ use crate::runtime::RuntimeEvent;
+ use crate::runtime::RuntimeEventReceiver;
++use crate::runtime::RuntimeTermination;
+ use crate::runtime::runtime_event_channel;
+ use crate::runtime::spawn_runtime;
+ use crate::session_runtime::CellEvent;
+@@ -97,9 +100,9 @@ impl CellActor {
+ }
+ 
+ struct CellContext {
+-    runtime_tx: std::sync::mpsc::Sender<RuntimeCommand>,
+-    runtime_control_tx: std::sync::mpsc::Sender<RuntimeControlCommand>,
+-    runtime_terminate_handle: v8::IsolateHandle,
++    runtime_tx: RuntimeCommandSender,
++    runtime_control_tx: RuntimeControlSender,
++    runtime_terminate_handle: RuntimeTermination,
+     cell_state: Arc<CellState>,
+     output: OutputCollector,
+ }
+@@ -557,8 +560,8 @@ fn observer_timer(observer: &Observer) -> Option<std::pin::Pin<Box<tokio::time::
+ fn resume_for_observation(
+     mode: ObserveMode,
+     runtime_paused: &mut bool,
+-    runtime_tx: &std::sync::mpsc::Sender<RuntimeCommand>,
+-    runtime_control_tx: &std::sync::mpsc::Sender<RuntimeControlCommand>,
++    runtime_tx: &RuntimeCommandSender,
++    runtime_control_tx: &RuntimeControlSender,
+ ) {
+     if *runtime_paused {
+         let control = match mode {
+@@ -573,9 +576,9 @@ fn resume_for_observation(
+ }
+ 
+ fn begin_termination(
+-    runtime_tx: &std::sync::mpsc::Sender<RuntimeCommand>,
+-    runtime_control_tx: &std::sync::mpsc::Sender<RuntimeControlCommand>,
+-    runtime_terminate_handle: &v8::IsolateHandle,
++    runtime_tx: &RuntimeCommandSender,
++    runtime_control_tx: &RuntimeControlSender,
++    runtime_terminate_handle: &RuntimeTermination,
+     cancellation_token: &CancellationToken,
+ ) {
+     cancellation_token.cancel();
+diff --git a/codex-rs/code-mode-runtime/src/lib.rs b/codex-rs/code-mode-runtime/src/lib.rs
+index b97819b..1a42240 100644
+--- a/codex-rs/code-mode-runtime/src/lib.rs
++++ b/codex-rs/code-mode-runtime/src/lib.rs
+@@ -1,9 +1,15 @@
+ mod cell_actor;
+ mod output;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++mod runtime;
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++#[path = "runtime/starlingmonkey.rs"]
+ mod runtime;
+ mod service;
+ mod session_runtime;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ mod ui;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ mod v8_init;
+ 
+ pub(crate) type TaskFailureHandler = std::sync::Arc<dyn Fn(String) + Send + Sync>;
+@@ -11,6 +17,9 @@ pub(crate) type TaskFailureHandler = std::sync::Arc<dyn Fn(String) + Send + Sync
+ pub use codex_code_mode_protocol::*;
+ pub use service::InProcessCodeModeSession;
+ pub use service::ToolPreload;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ pub use ui::run as run_ui_sandbox;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ pub use v8_init::V8JitMode;
++#[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+ pub use v8_init::initialize_v8;
+diff --git a/codex-rs/code-mode-runtime/src/runtime/event_channel.rs b/codex-rs/code-mode-runtime/src/runtime/event_channel.rs
+index 51f1b26..2a94952 100644
+--- a/codex-rs/code-mode-runtime/src/runtime/event_channel.rs
++++ b/codex-rs/code-mode-runtime/src/runtime/event_channel.rs
+@@ -57,6 +57,15 @@ impl RuntimeEventReceiver {
+ }
+ 
+ impl RuntimeEventSender {
++    #[cfg(all(target_os = "wasi", target_env = "p1"))]
++    pub(crate) async fn send(&self, event: RuntimeEvent) -> Result<(), ()> {
++        match self {
++            Self::Legacy(tx) => tx.send(event).map_err(|_| ()),
++            Self::Bounded(tx) => tx.send(event).await.map_err(|_| ()),
++        }
++    }
++
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
+     /// Bounded sends run only on the dedicated V8 thread, preserving event order
+     /// without making synchronous JavaScript output helpers return promises.
+     /// Capacity limits the backlog between V8 and the cell actor.
+diff --git a/codex-rs/code-mode-runtime/src/runtime/messages.rs b/codex-rs/code-mode-runtime/src/runtime/messages.rs
+new file mode 100644
+index 0000000..736ae59
+--- /dev/null
++++ b/codex-rs/code-mode-runtime/src/runtime/messages.rs
+@@ -0,0 +1,64 @@
++use std::collections::HashMap;
++use std::sync::Arc;
++
++use codex_code_mode_protocol::CodeModeToolKind;
++use codex_code_mode_protocol::CodeModeToolResult;
++use codex_protocol::ToolName;
++use serde_json::Value as JsonValue;
++
++use crate::session_runtime::OutputItem;
++
++#[derive(Debug)]
++pub(crate) enum RuntimeCommand {
++    ToolResponse {
++        id: String,
++        result: CodeModeToolResult,
++    },
++    ToolError {
++        id: String,
++        error_text: String,
++    },
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++    TimeoutFired {
++        id: u64,
++    },
++    ObservePendingFrontier,
++    Terminate,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub(crate) enum PendingRuntimeMode {
++    #[cfg(test)]
++    Continue,
++    PauseUntilResumed,
++}
++
++#[derive(Debug)]
++pub(crate) enum RuntimeControlCommand {
++    Continue,
++    Resume,
++    Terminate,
++}
++
++#[derive(Debug)]
++pub(crate) enum RuntimeEvent {
++    Started,
++    Pending,
++    ContentItem(OutputItem),
++    YieldRequested,
++    ToolCall {
++        id: String,
++        name: ToolName,
++        kind: CodeModeToolKind,
++        input: Option<JsonValue>,
++    },
++    Notify {
++        call_id: String,
++        text: String,
++    },
++    Result {
++        stored_value_writes: HashMap<String, Arc<JsonValue>>,
++        error_text: Option<String>,
++    },
++    ThreadPanicked,
++}
+diff --git a/codex-rs/code-mode-runtime/src/runtime/mod.rs b/codex-rs/code-mode-runtime/src/runtime/mod.rs
+index 48332c0..65bb79a 100644
+--- a/codex-rs/code-mode-runtime/src/runtime/mod.rs
++++ b/codex-rs/code-mode-runtime/src/runtime/mod.rs
+@@ -4,6 +4,7 @@ mod event_channel;
+ mod globals;
+ mod json_equality;
+ mod mcp_result;
++mod messages;
+ mod module_loader;
+ mod timers;
+ mod value;
+@@ -18,70 +19,21 @@ use std::thread;
+ use crate::TaskFailureHandler;
+ use crate::ToolPreload;
+ use crate::session_runtime::CreateCellRequest;
+-use crate::session_runtime::OutputItem;
+ use crate::session_runtime::ToolCatalog;
+ use crate::v8_init::ensure_v8_initialized;
+-use codex_code_mode_protocol::CodeModeToolKind;
+-use codex_code_mode_protocol::CodeModeToolResult;
+-use codex_protocol::ToolName;
+ pub(crate) use event_channel::RuntimeEventReceiver;
+ pub(crate) use event_channel::RuntimeEventSender;
+ pub(crate) use event_channel::runtime_event_channel;
+ use serde_json::Value as JsonValue;
+ 
+-#[derive(Debug)]
+-pub(crate) enum RuntimeCommand {
+-    ToolResponse {
+-        id: String,
+-        result: CodeModeToolResult,
+-    },
+-    ToolError {
+-        id: String,
+-        error_text: String,
+-    },
+-    TimeoutFired {
+-        id: u64,
+-    },
+-    ObservePendingFrontier,
+-    Terminate,
+-}
+-
+-#[derive(Clone, Copy, Debug, PartialEq)]
+-pub(crate) enum PendingRuntimeMode {
+-    #[cfg(test)]
+-    Continue,
+-    PauseUntilResumed,
+-}
++pub(crate) use messages::PendingRuntimeMode;
++pub(crate) use messages::RuntimeCommand;
++pub(crate) use messages::RuntimeControlCommand;
++pub(crate) use messages::RuntimeEvent;
+ 
+-#[derive(Debug)]
+-pub(crate) enum RuntimeControlCommand {
+-    Continue,
+-    Resume,
+-    Terminate,
+-}
+-
+-#[derive(Debug)]
+-pub(crate) enum RuntimeEvent {
+-    Started,
+-    Pending,
+-    ContentItem(OutputItem),
+-    YieldRequested,
+-    ToolCall {
+-        id: String,
+-        name: ToolName,
+-        kind: CodeModeToolKind,
+-        input: Option<JsonValue>,
+-    },
+-    Notify {
+-        call_id: String,
+-        text: String,
+-    },
+-    Result {
+-        stored_value_writes: HashMap<String, Arc<JsonValue>>,
+-        error_text: Option<String>,
+-    },
+-    ThreadPanicked,
+-}
++pub(crate) type RuntimeCommandSender = std_mpsc::Sender<RuntimeCommand>;
++pub(crate) type RuntimeControlSender = std_mpsc::Sender<RuntimeControlCommand>;
++pub(crate) type RuntimeTermination = v8::IsolateHandle;
+ 
+ pub(crate) fn spawn_runtime(
+     stored_values: HashMap<String, Arc<JsonValue>>,
+diff --git a/codex-rs/code-mode-runtime/src/runtime/starlingmonkey.rs b/codex-rs/code-mode-runtime/src/runtime/starlingmonkey.rs
+new file mode 100644
+index 0000000..92a9c2a
+--- /dev/null
++++ b/codex-rs/code-mode-runtime/src/runtime/starlingmonkey.rs
+@@ -0,0 +1,367 @@
++//! Runs each Code Mode cell in its own WASI component process. The process has
++//! only the cell protocol's standard input and output and can be terminated
++//! independently of the Code Mode session and its tool callbacks.
++#[path = "event_channel.rs"]
++mod event_channel;
++#[path = "messages.rs"]
++mod messages;
++
++use std::collections::HashMap;
++use std::ffi::OsString;
++use std::io;
++use std::path::Path;
++use std::path::PathBuf;
++use std::sync::Arc;
++use std::time::Duration;
++
++use codex_code_mode_protocol::CodeModeToolResult;
++use codex_code_mode_protocol::host::MAX_FRAME_BYTES;
++use futures::StreamExt;
++use serde::Deserialize;
++use serde::Serialize;
++use serde_json::Value as JsonValue;
++use tokio::io::AsyncWrite;
++use tokio::io::AsyncWriteExt;
++use tokio::process::Command;
++use tokio::process::Stdio;
++use tokio::sync::mpsc;
++use tokio::task::AbortHandle;
++use tokio::task::JoinSet;
++use tokio_util::codec::FramedRead;
++use tokio_util::codec::LinesCodec;
++use tokio_util::sync::CancellationToken;
++
++use crate::TaskFailureHandler;
++use crate::session_runtime::CreateCellRequest;
++use crate::session_runtime::OutputItem;
++
++pub(crate) use event_channel::RuntimeEventReceiver;
++use event_channel::RuntimeEventSender;
++pub(crate) use event_channel::runtime_event_channel;
++pub(crate) use messages::PendingRuntimeMode;
++pub(crate) use messages::RuntimeCommand;
++pub(crate) use messages::RuntimeControlCommand;
++pub(crate) use messages::RuntimeEvent;
++
++pub(crate) type RuntimeCommandSender = mpsc::UnboundedSender<RuntimeCommand>;
++pub(crate) type RuntimeControlSender = mpsc::UnboundedSender<RuntimeControlCommand>;
++
++pub(crate) struct RuntimeTermination(CancellationToken);
++
++impl RuntimeTermination {
++    pub(crate) fn terminate_execution(&self) {
++        self.0.cancel();
++    }
++}
++
++#[derive(Serialize)]
++struct ToolBinding<'a> {
++    name: &'a str,
++    description: &'a str,
++    signature: Option<&'a str>,
++}
++
++#[derive(Serialize)]
++#[serde(tag = "type", rename_all = "snake_case")]
++enum HostMessage<'a> {
++    Start {
++        source: &'a str,
++        tools: Vec<ToolBinding<'a>>,
++        preloads: Vec<&'a str>,
++        stored_values: &'a HashMap<String, Arc<JsonValue>>,
++    },
++    ToolResult {
++        id: String,
++        value: JsonValue,
++        mcp: bool,
++    },
++    ToolError {
++        id: String,
++        message: String,
++    },
++    TimerFired {
++        id: u64,
++    },
++}
++
++#[derive(Deserialize)]
++#[serde(tag = "type", rename_all = "snake_case")]
++enum GuestMessage {
++    Started,
++    Pending,
++    Output {
++        item: OutputItem,
++    },
++    Yield,
++    Notify {
++        text: String,
++    },
++    ScheduleTimer {
++        id: u64,
++        delay_ms: u64,
++    },
++    CancelTimer {
++        id: u64,
++    },
++    ToolCall {
++        slot: usize,
++        id: String,
++        input: Option<JsonValue>,
++    },
++    Done {
++        writes: HashMap<String, Arc<JsonValue>>,
++        error: Option<String>,
++    },
++}
++
++type CellResult = (HashMap<String, Arc<JsonValue>>, Option<String>);
++
++pub(crate) fn spawn_runtime(
++    stored_values: HashMap<String, Arc<JsonValue>>,
++    request: CreateCellRequest,
++    event_tx: impl Into<RuntimeEventSender>,
++    pending_mode: PendingRuntimeMode,
++    _task_failure_handler: Option<TaskFailureHandler>,
++) -> Result<
++    (
++        RuntimeCommandSender,
++        RuntimeControlSender,
++        RuntimeTermination,
++    ),
++    String,
++> {
++    let helper = cell_program(std::env::args_os().next())?;
++    let event_tx = event_tx.into();
++    let (command_tx, command_rx) = mpsc::unbounded_channel();
++    let (control_tx, control_rx) = mpsc::unbounded_channel();
++    let cancel = CancellationToken::new();
++    let terminator = RuntimeTermination(cancel.clone());
++    tokio::spawn(async move {
++        let result = supervise(
++            helper,
++            request,
++            stored_values,
++            command_rx,
++            control_rx,
++            pending_mode,
++            &event_tx,
++            &cancel,
++        )
++        .await;
++        let (stored_value_writes, error_text) =
++            result.unwrap_or_else(|error| (HashMap::new(), Some(error.to_string())));
++        let _ = event_tx
++            .send(RuntimeEvent::Result {
++                stored_value_writes,
++                error_text,
++            })
++            .await;
++    });
++    Ok((command_tx, control_tx, terminator))
++}
++
++fn cell_program(argument: Option<OsString>) -> Result<PathBuf, String> {
++    let argument = argument.ok_or_else(|| "Code Mode host has no executable path".to_string())?;
++    let program = Path::new(&argument).with_file_name("codex-code-mode-cell.wasm");
++    if !program.is_file() {
++        return Err(format!(
++            "SpiderMonkey Code Mode component was not found at {}",
++            program.display()
++        ));
++    }
++    Ok(program)
++}
++
++async fn send(out: &mut (impl AsyncWrite + Unpin), msg: HostMessage<'_>) -> io::Result<()> {
++    let mut payload = serde_json::to_vec(&msg).map_err(io::Error::other)?;
++    if payload.len() > MAX_FRAME_BYTES {
++        return Err(io::Error::other(
++            "Code Mode cell message exceeds its size limit",
++        ));
++    }
++    payload.push(b'\n');
++    out.write_all(&payload).await
++}
++
++async fn emit(tx: &RuntimeEventSender, event: RuntimeEvent) -> io::Result<()> {
++    tx.send(event)
++        .await
++        .map_err(|()| io::Error::other("Code Mode cell observer closed"))
++}
++
++async fn supervise(
++    helper: PathBuf,
++    request: CreateCellRequest,
++    stored_values: HashMap<String, Arc<JsonValue>>,
++    mut commands: mpsc::UnboundedReceiver<RuntimeCommand>,
++    mut control: mpsc::UnboundedReceiver<RuntimeControlCommand>,
++    pending_mode: PendingRuntimeMode,
++    events: &RuntimeEventSender,
++    cancel: &CancellationToken,
++) -> io::Result<CellResult> {
++    let mut child = Command::new(helper)
++        .env_clear()
++        .stdin(Stdio::piped())
++        .stdout(Stdio::piped())
++        .stderr(Stdio::null())
++        .kill_on_drop(true)
++        .spawn()?;
++    let mut input = child
++        .stdin
++        .take()
++        .ok_or_else(|| io::Error::other("cell stdin missing"))?;
++    let output = child
++        .stdout
++        .take()
++        .ok_or_else(|| io::Error::other("cell stdout missing"))?;
++    let mut frames = FramedRead::new(output, LinesCodec::new_with_max_length(MAX_FRAME_BYTES));
++    let mut paused = false;
++    let mut pending = false;
++    let mut started = false;
++    let mut timers = JoinSet::new();
++    let mut timer_handles: HashMap<u64, AbortHandle> = HashMap::new();
++    let cell = async {
++        let tools = request
++            .enabled_tools
++            .iter()
++            .map(|tool| ToolBinding {
++                name: &tool.global_name,
++                description: &tool.description,
++                signature: tool.signature.as_deref(),
++            })
++            .collect();
++        let preloads = request
++            .tool_preloads
++            .iter()
++            .filter(|preload| {
++                request.enabled_tools.iter().any(|tool| {
++                    tool.global_name == preload.tool
++                        && tool.tool_name.name == preload.tool_name
++                        && tool.tool_name.namespace.as_deref() == preload.tool_namespace
++                })
++            })
++            .map(|preload| preload.source)
++            .collect();
++        send(
++            &mut input,
++            HostMessage::Start {
++                source: &request.source,
++                tools,
++                preloads,
++                stored_values: &stored_values,
++            },
++        )
++        .await?;
++        loop {
++            tokio::select! {
++                instruction = control.recv(), if paused => {
++                    match instruction {
++                        Some(RuntimeControlCommand::Continue) => paused = false,
++                        Some(RuntimeControlCommand::Resume) => {
++                            paused = false;
++                            if commands.is_empty() {
++                                emit(events, RuntimeEvent::Pending).await?;
++                                paused = true;
++                            }
++                        }
++                        Some(RuntimeControlCommand::Terminate) | None => {
++                            return Err(io::Error::other("Code Mode cell terminated"));
++                        }
++                    }
++                }
++                command = commands.recv(), if !paused => {
++                    match command {
++                        Some(RuntimeCommand::ToolResponse { id, result }) => {
++                            pending = false;
++                            let mcp = matches!(result, CodeModeToolResult::McpCallToolResult(_));
++                            send(&mut input, HostMessage::ToolResult { id, value: result.into_json(), mcp }).await?;
++                        }
++                        Some(RuntimeCommand::ToolError { id, error_text }) => {
++                            pending = false;
++                            send(&mut input, HostMessage::ToolError { id, message: error_text }).await?;
++                        }
++                        Some(RuntimeCommand::ObservePendingFrontier) if pending => {
++                            emit(events, RuntimeEvent::Pending).await?;
++                            paused = true;
++                        }
++                        Some(RuntimeCommand::ObservePendingFrontier) => {}
++                        Some(RuntimeCommand::Terminate) | None => {
++                            return Err(io::Error::other("Code Mode cell terminated"));
++                        }
++                    }
++                }
++                timer = timers.join_next(), if !paused && !timers.is_empty() => {
++                    if let Some(Ok(id)) = timer {
++                        timer_handles.remove(&id);
++                        pending = false;
++                        send(&mut input, HostMessage::TimerFired { id }).await?;
++                    }
++                }
++                frame = frames.next(), if !paused => {
++                    let frame = frame.ok_or_else(|| io::Error::other("SpiderMonkey cell closed its output"))?
++                        .map_err(io::Error::other)?;
++                    match serde_json::from_str::<GuestMessage>(&frame).map_err(io::Error::other)? {
++                        GuestMessage::Started if !started => {
++                            started = true;
++                            emit(events, RuntimeEvent::Started).await?;
++                        }
++                        GuestMessage::Started => return Err(io::Error::other("cell started twice")),
++                        GuestMessage::Pending => {
++                            pending = true;
++                            emit(events, RuntimeEvent::Pending).await?;
++                            paused = pending_mode == PendingRuntimeMode::PauseUntilResumed;
++                        }
++                        GuestMessage::Output { item } => emit(events, RuntimeEvent::ContentItem(item)).await?,
++                        GuestMessage::Yield => emit(events, RuntimeEvent::YieldRequested).await?,
++                        GuestMessage::Notify { text } => emit(events, RuntimeEvent::Notify { call_id: request.tool_call_id.clone(), text }).await?,
++                        GuestMessage::ScheduleTimer { id, delay_ms } => {
++                            if timer_handles.contains_key(&id) || timer_handles.len() >= 256 {
++                                return Err(io::Error::other("invalid or excess Code Mode timers"));
++                            }
++                            let timer = timers.spawn(async move {
++                                tokio::time::sleep(Duration::from_millis(delay_ms.min(i32::MAX as u64))).await;
++                                id
++                            });
++                            timer_handles.insert(id, timer);
++                        }
++                        GuestMessage::CancelTimer { id } => {
++                            if let Some(timer) = timer_handles.remove(&id) {
++                                timer.abort();
++                            }
++                        }
++                        GuestMessage::ToolCall { slot, id, input } => {
++                            let tool = request.enabled_tools.get(slot).ok_or_else(|| io::Error::other("unknown Code Mode tool slot"))?;
++                            emit(events, RuntimeEvent::ToolCall { id, name: tool.tool_name.clone(), kind: tool.kind, input }).await?;
++                        }
++                        GuestMessage::Done { writes, error } => return Ok((writes, error)),
++                    }
++                }
++            }
++        }
++    };
++    let result = tokio::select! {
++        biased;
++        _ = cancel.cancelled() => Err(io::Error::other("Code Mode cell terminated")),
++        result = cell => result,
++    };
++    drop(input);
++    if result.is_err() {
++        let _ = child.kill().await;
++        return result;
++    }
++    let status = tokio::select! {
++        biased;
++        _ = cancel.cancelled() => {
++            let _ = child.kill().await;
++            return Err(io::Error::other("Code Mode cell terminated"));
++        }
++        status = child.wait() => status?,
++    };
++    if status.success() {
++        result
++    } else {
++        Err(io::Error::other(format!(
++            "SpiderMonkey cell exited with {status}"
++        )))
++    }
++}
+diff --git a/codex-rs/install-context/src/lib.rs b/codex-rs/install-context/src/lib.rs
+index d89cb04..7a921a1 100644
+--- a/codex-rs/install-context/src/lib.rs
++++ b/codex-rs/install-context/src/lib.rs
+@@ -119,7 +119,7 @@ impl InstallContext {
+ 
+     pub fn current() -> &'static Self {
+         INSTALL_CONTEXT.get_or_init(|| {
+-            let current_exe = std::env::current_exe().ok();
++            let current_exe = current_executable();
+             let method_override = if std::env::var_os("CODEX_MANAGED_BY_VITE_PLUS").is_some() {
+                 Some(InstallMethod::VitePlus)
+             } else if std::env::var_os("CODEX_MANAGED_BY_PNPM").is_some() {
+@@ -176,7 +176,7 @@ impl InstallContext {
+         // prefer the one packed under codex-resources
+         self.bundled_resource(CODE_MODE_HOST_EXECUTABLE_NAME)
+             .map_or_else(
+-                || self.code_mode_host_program_from_exe(std::env::current_exe().ok().as_deref()),
++                || self.code_mode_host_program_from_exe(current_executable().as_deref()),
+                 AbsolutePathBuf::into_path_buf,
+             )
+     }
+@@ -333,6 +333,28 @@ fn standalone_install_method(
+     })
+ }
+ 
++fn current_executable() -> Option<PathBuf> {
++    #[cfg(not(all(target_os = "wasi", target_env = "p1")))]
++    {
++        std::env::current_exe().ok()
++    }
++    #[cfg(all(target_os = "wasi", target_env = "p1"))]
++    {
++        let invocation = PathBuf::from(std::env::args_os().next()?);
++        if invocation.as_os_str().is_empty() {
++            return None;
++        }
++        if invocation.is_absolute() || invocation.components().count() > 1 {
++            return invocation.canonicalize().ok();
++        }
++        let paths = std::env::var_os("PATH")?;
++        std::env::split_paths(&paths)
++            .map(|directory| directory.join(&invocation))
++            .find(|candidate| candidate.is_file())
++            .and_then(|candidate| candidate.canonicalize().ok())
++    }
++}
++
+ fn canonical_absolute_path(path: &Path) -> Option<AbsolutePathBuf> {
+     let canonical_path = std::fs::canonicalize(path).ok()?;
+     AbsolutePathBuf::from_absolute_path(canonical_path).ok()

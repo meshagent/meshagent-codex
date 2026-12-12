@@ -1,0 +1,13 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index dbcbc94..37b6140 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -30,7 +30,7 @@ cfg_codec! {
+ }
+ 
+ cfg_net! {
+-    #[cfg(not(target_arch = "wasm32"))]
++    #[cfg(any(not(target_arch = "wasm32"), all(target_os = "wasi", target_env = "p1")))]
+     pub mod udp;
+     pub mod net;
+ }

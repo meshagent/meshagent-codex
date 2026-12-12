@@ -1,0 +1,182 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MeshAgent Codex Build <codex-build@meshagent.com>
+Date: Fri, 11 Dec 2026 09:29:00 -0800
+Subject: [PATCH] Adapt the MeshAgent model list on threaded WASI
+
+---
+ .../model-provider/src/meshagent_catalog.rs   | 85 +++++++++++++++++++
+ .../model-provider/src/models_endpoint.rs     | 62 ++++++++------
+ 2 files changed, 123 insertions(+), 24 deletions(-)
+ create mode 100644 codex-rs/model-provider/src/meshagent_catalog.rs
+
+diff --git a/codex-rs/model-provider/src/meshagent_catalog.rs b/codex-rs/model-provider/src/meshagent_catalog.rs
+new file mode 100644
+index 0000000..34133c2
+--- /dev/null
++++ b/codex-rs/model-provider/src/meshagent_catalog.rs
+@@ -0,0 +1,85 @@
++use codex_api::ApiError;
++use codex_protocol::openai_models::ModelInfo;
++use codex_protocol::openai_models::ModelsResponse;
++use serde::Deserialize;
++use std::collections::HashSet;
++
++#[derive(Deserialize)]
++#[serde(untagged)]
++enum MeshAgentCatalog {
++    Codex(ModelsResponse),
++    OpenAi(OpenAiModelList),
++}
++
++#[derive(Deserialize)]
++struct OpenAiModelList {
++    data: Vec<OpenAiModel>,
++}
++
++#[derive(Deserialize)]
++struct OpenAiModel {
++    id: String,
++}
++
++pub(super) fn decode(body: &[u8]) -> Result<Vec<ModelInfo>, ApiError> {
++    let catalog: MeshAgentCatalog = serde_json::from_slice(body)
++        .map_err(|_| ApiError::Stream("failed to decode MeshAgent model catalog".to_string()))?;
++    let catalog = match catalog {
++        MeshAgentCatalog::Codex(catalog) => return Ok(catalog.models),
++        MeshAgentCatalog::OpenAi(catalog) => catalog,
++    };
++
++    // The gateway supplies project-authorized IDs. Use bundled metadata for those
++    // IDs without granting access or inventing capability information for other models.
++    let allowed_ids: HashSet<_> = catalog.data.iter().map(|model| model.id.as_str()).collect();
++    let bundled = codex_models_manager::bundled_models_response()
++        .map_err(|_| ApiError::Stream("failed to decode bundled model catalog".to_string()))?;
++    Ok(bundled
++        .models
++        .into_iter()
++        .filter(|model| allowed_ids.contains(model.slug.as_str()))
++        .collect())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use pretty_assertions::assert_eq;
++
++    #[test]
++    fn openai_list_keeps_only_bundled_models_available_to_the_project() {
++        let bundled = codex_models_manager::bundled_models_response().expect("bundled catalog");
++        let expected = &bundled.models[1];
++        let body = serde_json::to_vec(&serde_json::json!({
++            "object": "list",
++            "data": [
++                {"id": expected.slug, "object": "model"},
++                {"id": "an-unrecognized-model", "object": "model"},
++                {"id": expected.slug, "object": "model"}
++            ],
++        }))
++        .expect("serialize list");
++
++        assert_eq!(decode(&body).expect("decode list"), vec![expected.clone()]);
++    }
++
++    #[test]
++    fn empty_list_stays_empty_and_invalid_shape_fails() {
++        assert!(
++            decode(br#"{"object":"list","data":[]}"#)
++                .expect("empty list")
++                .is_empty()
++        );
++        assert!(decode(br#"{"object":"list","data":[{}]}"#).is_err());
++    }
++
++    #[test]
++    fn codex_catalog_preserves_provider_metadata() {
++        let mut bundled = codex_models_manager::bundled_models_response().expect("bundled catalog");
++        bundled.models.truncate(1);
++        bundled.models[0].display_name = "Provider display name".to_string();
++        let body = serde_json::to_vec(&bundled).expect("serialize catalog");
++
++        assert_eq!(decode(&body).expect("decode catalog"), bundled.models);
++    }
++}
+diff --git a/codex-rs/model-provider/src/models_endpoint.rs b/codex-rs/model-provider/src/models_endpoint.rs
+index 98ad21d..c2249c3 100644
+--- a/codex-rs/model-provider/src/models_endpoint.rs
++++ b/codex-rs/model-provider/src/models_endpoint.rs
+@@ -285,30 +285,40 @@ impl OpenAiModelsEndpoint {
+                 .await?;
+             let client = ModelsClient::new(transport, api_provider, api_auth)
+                 .with_telemetry(Some(request_telemetry));
+-            client
+-                .list_models(
+-                    request_url,
+-                    HeaderMap::new(),
+-                    (provider_catalog && self.provider_info.model_catalog_url.is_none())
+-                        .then_some(1024 * 1024),
+-                )
+-                .await
+-                .map_err(|mut error| {
+-                    if provider_catalog
+-                        && let codex_api::ApiError::Transport(TransportError::Http {
+-                            url,
+-                            headers,
+-                            body,
+-                            ..
+-                        }) = &mut error
+-                    {
+-                        // Provider diagnostics may echo URL credentials or other secrets.
+-                        *url = None;
+-                        *headers = None;
+-                        *body = None;
+-                    }
+-                    map_api_error(error)
+-                })
++            let response_body_limit = (provider_catalog
++                && self.provider_info.model_catalog_url.is_none())
++            .then_some(1024 * 1024);
++            let catalog = async {
++                #[cfg(all(target_os = "wasi", target_env = "p1"))]
++                if self.provider_info.is_meshagent()
++                    && self.provider_info.model_catalog_url.is_none()
++                {
++                    let (body, etag) = client
++                        .list_models_raw(request_url, HeaderMap::new(), response_body_limit)
++                        .await?;
++                    return meshagent_catalog::decode(&body).map(|models| (models, etag));
++                }
++                client
++                    .list_models(request_url, HeaderMap::new(), response_body_limit)
++                    .await
++            }
++            .await;
++            catalog.map_err(|mut error| {
++                if provider_catalog
++                    && let codex_api::ApiError::Transport(TransportError::Http {
++                        url,
++                        headers,
++                        body,
++                        ..
++                    }) = &mut error
++                {
++                    // Provider diagnostics may echo URL credentials or other secrets.
++                    *url = None;
++                    *headers = None;
++                    *body = None;
++                }
++                map_api_error(error)
++            })
+         }?;
+         if provider_catalog {
+             let mut slugs = HashSet::new();
+@@ -576,6 +586,10 @@ impl RequestTelemetry for ModelsRequestTelemetry {
+     }
+ }
+ 
++#[cfg(any(test, all(target_os = "wasi", target_env = "p1")))]
++#[path = "meshagent_catalog.rs"]
++mod meshagent_catalog;
++
+ #[cfg(test)]
+ #[path = "models_endpoint_timeout_tests.rs"]
+ mod timeout_tests;

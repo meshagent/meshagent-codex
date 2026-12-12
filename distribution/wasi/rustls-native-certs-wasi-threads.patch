@@ -1,0 +1,32 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 415266f..7da0d09 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -87,3 +87,6 @@ version = "3"
+ 
+ [target."cfg(windows)".dependencies.schannel]
+ version = "0.1"
++
++[target.'cfg(all(target_os = "wasi", target_env = "p1"))'.dependencies.webpki-root-certs]
++version = "=1.0.10"
+diff --git a/src/lib.rs b/src/lib.rs
+index 44631f1..d49cab8 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -43,6 +43,16 @@ mod macos;
+ #[cfg(target_os = "macos")]
+ use macos as platform;
+ 
++#[cfg(all(target_os = "wasi", target_env = "p1"))]
++mod platform {
++    pub(super) fn load_native_certs() -> super::CertificateResult {
++        super::CertificateResult {
++            certs: webpki_root_certs::TLS_SERVER_ROOT_CERTS.to_vec(),
++            ..super::CertificateResult::default()
++        }
++    }
++}
++
+ /// Load root certificates found in the platform's native certificate store.
+ ///
+ /// ## Environment Variables
