@@ -546,7 +546,8 @@ done
         self.assertEqual(full.returncode, 0, full.stderr)
         host = self.source / "dist/codex-code-mode-host"
         self.assertEqual(
-            host.read_bytes(), artifact.with_name("codex-code-mode-host.wasm").read_bytes()
+            host.read_bytes(),
+            artifact.with_name("codex-code-mode-host.wasm").read_bytes(),
         )
         cell = self.source / "dist/codex-code-mode-cell.wasm"
         self.assertEqual(cell.read_bytes(), component)

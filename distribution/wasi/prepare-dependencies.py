@@ -135,4 +135,8 @@ if __name__ == "__main__":
     parser.add_argument("patches", type=Path)
     parser.add_argument("--test-archive", action="store_true")
     arguments = parser.parse_args()
-    prepare(arguments.workspace.resolve(), arguments.patches.resolve(), arguments.test_archive)
+    prepare(
+        arguments.workspace.resolve(),
+        arguments.patches.resolve(),
+        arguments.test_archive,
+    )
