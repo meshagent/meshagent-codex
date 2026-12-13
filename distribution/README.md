@@ -172,39 +172,6 @@ in this repository.
 `build --cli-only` runs `cargo build --locked --release -p codex-cli --bin codex`
 and stages only the CLI, for local builds that do not need JavaScript Code Mode.
 
-For FlockerOS, install the `wasm32-wasip1-threads` Rust target and set
-`WASI_SDK_PATH` to a WASI SDK with Clang, Clang++, and LLVM ar. Build the
-interactive CLI, `exec` subcommand, and SpiderMonkey Code Mode helper with:
-
-```sh
-./codex-distribution build --target wasm32-wasip1-threads
-```
-
-The full build also needs Node.js and npm for the pinned component build. The
-build prints the path to the staged `dist/codex.wasm`. Keep
-`codex-code-mode-host` and `codex-code-mode-cell.wasm` beside the mounted CLI.
-The threaded WASI host retains the normal gRPC protocol and starts an isolated
-SpiderMonkey component process per cell. The component has pipe and clock
-imports and delegates shell calls back to Codex. The WASI component omits
-`Intl` and native Code Mode UI plugins. Use `--cli-only` for a smaller build
-when JavaScript Code Mode is unnecessary. The threaded export
-uses FlockerOS console, process, filesystem, and networking capabilities. In
-FlockerOS Terminal, start Codex from the guest namespace root (`cd /`) so its
-Preview 1 preopen covers the paths it needs. Use `-C <project-directory>` to
-choose the workspace and point `MESHAGENT_CODEX_HOME` at an existing writable
-guest directory when the shell does not set an absolute `HOME`.
-
-MeshAgent sign-in reads and saves `$HOME/.meshagent/settings.json` when
-`HOME` is an absolute guest path. With only `MESHAGENT_CODEX_HOME` set, it
-uses `meshagent/settings.json` under that state root. Use a persistent guest
-directory to keep those settings after restarting FlockerOS. Sign-in asks
-the FlockerOS desktop to open the URL in its configured browser and listens
-for the OAuth callback on the local loopback address. The displayed URL also
-works when the desktop opener is unavailable.
-
-Native distributions use the V8 Code Mode host. The desktop daemon updater
-requires its native platform build.
-
 `build --target x86_64-apple-darwin` cross-compiles with the native compiler and
 stages both executables from Cargo's `target/x86_64-apple-darwin/release`
 directory. Install that target for the pinned Rust toolchain first. When using
@@ -251,6 +218,8 @@ export PATH="$(brew --prefix enterprise-codex@0.52.3)/bin:$PATH"
 uses `MESHAGENT_CODEX_HOME` when set, otherwise `~/.meshagent/codex`; pass an
 absolute home path as its optional argument to stage an isolated package root.
 
+### Command reference
+
 Useful commands:
 
 ```text
@@ -262,8 +231,6 @@ check-format        Check Rust formatting
 check               Run locked checks for patched crates
 build [--cli-only] [--target <triple>]
                     Build and stage the CLI and Code Mode host (or only the CLI)
-install-managed [home]
-                    Build and install both daemon-managed binaries
 test-patched        Test every crate touched by the patch series
 test [arguments]    Run the upstream test suite, forwarding nextest arguments
 run [arguments]     Run the debug CLI from the materialized source

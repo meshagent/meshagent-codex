@@ -4,4 +4,4 @@ tag = "rust-v0.175.0"
 commit = "e238de1bcd1053af0d24da373a37391f5dd4df63"
 source_subdirectory = "codex-rs"
 distribution_version = "0.175.0-meshagent.1"
-patchset = 47
+patchset = 48
