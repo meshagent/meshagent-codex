@@ -8,6 +8,7 @@ version="$3"
 platform="$4"
 meshagent_version="$5"
 scripts="$(cd "$(dirname "$0")" && pwd)"
+smoke_python="${CODEX_SMOKE_PYTHON:-$(command -v python3)}"
 tap="meshagent/installation-test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 formula_names=(enterprise-codex "enterprise-codex@$meshagent_version")
 brew_prefix="$(brew --prefix)"
@@ -66,7 +67,7 @@ for name in "${formula_names[@]}"; do
   command_directory="$prefix/bin"
   if [[ "$name" == enterprise-codex ]]; then command_directory="$brew_prefix/bin"; fi
   brew test "$formula"
-  PATH="$command_directory:$PATH" python3 "$scripts/smoke-installed.py" \
+  PATH="$command_directory:$PATH" "$smoke_python" "$scripts/smoke-installed.py" \
     --prefix "$prefix" --archive "$archive" --homebrew-formula "$name" \
     --platform "$platform" --version "$version"
 done
